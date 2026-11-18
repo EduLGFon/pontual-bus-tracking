@@ -1,11 +1,13 @@
 // Route tool tests on synthetic traces. No real GPS data is committed.
-import { assert, assertEquals } from "@std/assert";
+import { assert, assertEquals, assertThrows } from "@std/assert";
 import {
   decodePolyline,
   encodePolyline,
   parseGeoJson,
   parseGpx,
   type Point,
+  resolveRouteCode,
+  routeFileName,
   simplify,
 } from "./main.ts";
 
@@ -53,4 +55,22 @@ Deno.test("parsers read gpx and geojson", () => {
     lat: -18.71,
     lng: -39.84,
   }]);
+});
+
+Deno.test("routeFileName keeps go and return slots distinct", () => {
+  assertEquals(routeFileName("abc"), "abc.geojson");
+  assertEquals(routeFileName("abc", "return"), "abc-return.geojson");
+  assertEquals(routeFileName("abc-return", "return"), "abc-return.geojson");
+});
+
+Deno.test("resolveRouteCode validates direction and raw code", () => {
+  assertEquals(resolveRouteCode("abc"), "abc");
+  assertEquals(resolveRouteCode("abc", "return"), "abc-return");
+  assertThrows(() => resolveRouteCode("abc", "retrun"), Error, "bad direction");
+  assertThrows(() => resolveRouteCode("a", "return"), Error, "bad code");
+});
+
+Deno.test("resolveRouteCode supports long line codes", () => {
+  const code = "22-santo-antonio-aviacao-via-jacui";
+  assertEquals(resolveRouteCode(code, "return"), `${code}-return`);
 });

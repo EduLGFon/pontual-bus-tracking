@@ -126,3 +126,38 @@ Deno.test("bundle writes headers with revalidation rules", async () => {
   assert(headers.includes("no-cache"));
   assert(headers.includes("Content-Security-Policy"));
 });
+
+Deno.test("bundle writes return slot alongside go", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const goUrl = new URL(`../../data/routes/${code}.geojson`, import.meta.url);
+  const retUrl = new URL(
+    `../../data/routes/${code}-return.geojson`,
+    import.meta.url,
+  );
+  await Deno.writeTextFile(
+    goUrl,
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+    }),
+  );
+  await Deno.writeTextFile(
+    retUrl,
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.84, -18.71], [-39.85, -18.72]],
+    }),
+  );
+  try {
+    const manifest = await buildBundle(files) as {
+      routes: Record<string, string>;
+    };
+    assert(manifest.routes[code]);
+    assert(manifest.routes[`${code}-return`]);
+  } finally {
+    await Deno.remove(goUrl).catch(() => {});
+    await Deno.remove(retUrl).catch(() => {});
+  }
+});
