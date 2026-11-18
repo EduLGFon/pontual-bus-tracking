@@ -670,8 +670,8 @@ Pings are small (< 1 KB) and infrequent per phone; a single Deno process comfort
 
 - **The repo is the source of truth.** Humans edit `data/lines/*.json` (one file per line) and `data/routes/<code>.geojson`. A Deno tool validates and builds:
   1. `build/lines.<hash>.json` - all lines + timetables (immutable, content-hashed name).
-  2. `build/routes/<code>.<hash>.json` - encoded polyline (precision 5) per line with recorded geometry.
-  3. `build/manifest.json` - `{ "data_version": "...", "lines": "lines.<hash>.json", "routes": {"<code>": "routes/<code>.<hash>.json"}, "generated_at": "..." }`.
+  2. `build/routes/<code>.<hash>.json` (and `<code>-return.<hash>.json` for the return shape) - encoded polyline (precision 5) per line/direction with recorded geometry. Manifest `routes` keeps `<code>` for the go/fallback shape and adds `<code>-return` for the return shape; single-code readers resolve `<code>`.
+  3. `build/manifest.json` - `{ "data_version": "...", "lines": "lines.<hash>.json", "routes": {"<code>": "routes/<code>.<hash>.json", "<code>-return": "routes/<code>-return.<hash>.json"}, "generated_at": "..." }`.
   4. `build/config.json` - remote flags: `{ "min_app_version": "0.1.0", "maintenance": false, "message_pt": "", "consent_version": 2, "tile_url": "https://tile.openstreetmap.org/{z}/{x}/{y}.png" }`.
   5. A **server data bundle** (the same lines JSON and route files) deployed with the API release to `DATA_DIR`; the API loads it at boot and on `SIGHUP`.
 - Build output is deployed to GitHub Pages (which sets its own cache headers with ETag revalidation): hashed files (`lines.<hash>.json`, `routes/*.<hash>.json`) are immutable by name; the app fetches `manifest.json` at most once per day (conditional GET) and downloads a new `lines.<hash>.json` only if the name changed.

@@ -1,5 +1,5 @@
 // Data tool tests: schema-driven structure plus semantic rules.
-import { assert, assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import {
   buildBundle,
   checkSemantics,
@@ -125,4 +125,75 @@ Deno.test("bundle writes headers with revalidation rules", async () => {
   assert(headers.includes("/data/config.json"));
   assert(headers.includes("no-cache"));
   assert(headers.includes("Content-Security-Policy"));
+});
+
+Deno.test("bundle writes return slot alongside go", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const buildUrl = new URL("../../build/", import.meta.url);
+  await Deno.mkdir(buildUrl, { recursive: true });
+  const tmp = await Deno.makeTempDir({ dir: buildUrl.pathname });
+  const routesDir = new URL("routes/", `file://${tmp}/`);
+  await Deno.mkdir(routesDir, { recursive: true });
+  await Deno.writeTextFile(
+    new URL(`${code}.geojson`, routesDir),
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+    }),
+  );
+  await Deno.writeTextFile(
+    new URL(`${code}-return.geojson`, routesDir),
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.84, -18.71], [-39.85, -18.72]],
+    }),
+  );
+  try {
+    const manifest = await buildBundle(files, [], routesDir) as {
+      routes: Record<string, { polyline?: string } | string>;
+    };
+    const goPath = manifest.routes[code] as string;
+    const retPath = manifest.routes[`${code}-return`] as string;
+    assert(goPath);
+    assert(retPath);
+    assert(goPath !== retPath);
+    const goFile = JSON.parse(
+      await Deno.readTextFile(new URL(goPath, buildUrl)),
+    );
+    const retFile = JSON.parse(
+      await Deno.readTextFile(new URL(retPath, buildUrl)),
+    );
+    assert(goFile.polyline !== retFile.polyline);
+  } finally {
+    await Deno.remove(tmp, { recursive: true }).catch(() => {});
+  }
+});
+
+Deno.test("bundle rejects return slot without go counterpart", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const buildUrl = new URL("../../build/", import.meta.url);
+  await Deno.mkdir(buildUrl, { recursive: true });
+  const tmp = await Deno.makeTempDir({ dir: buildUrl.pathname });
+  const routesDir = new URL("routes/", `file://${tmp}/`);
+  await Deno.mkdir(routesDir, { recursive: true });
+  await Deno.writeTextFile(
+    new URL(`${code}-return.geojson`, routesDir),
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.84, -18.71], [-39.85, -18.72]],
+    }),
+  );
+  try {
+    await assertRejects(
+      () => buildBundle(files, [], routesDir),
+      Error,
+      "no go counterpart",
+    );
+  } finally {
+    await Deno.remove(tmp, { recursive: true }).catch(() => {});
+  }
 });

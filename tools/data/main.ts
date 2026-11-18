@@ -266,6 +266,7 @@ async function sha12(text: string): Promise<string> {
 export async function buildBundle(
   files: LineFile[],
   stops: StopPoint[] = [],
+  routesDir?: string | URL,
 ): Promise<Record<string, unknown>> {
   const { encodePolyline, parseGeoJson } = await import("../route/main.ts");
   const lines = files.map((f) => f.data).sort((a, b) =>
@@ -280,16 +281,31 @@ export async function buildBundle(
   await Deno.mkdir(new URL("routes/", BUILD_DIR), { recursive: true });
   await Deno.writeTextFile(new URL(linesName, BUILD_DIR), linesText);
 
+  const resolvedRoutesDir = routesDir === undefined
+    ? new URL("../routes/", LINES_DIR)
+    : routesDir instanceof URL
+    ? routesDir
+    : new URL(routesDir, LINES_DIR);
   const routes: Record<string, string> = {};
-  const routesDir = new URL("../routes/", LINES_DIR);
-  for await (const entry of Deno.readDir(routesDir)) {
-    if (!entry.isFile || !entry.name.endsWith(".geojson")) continue;
-    const code = entry.name.replace(/\.geojson$/, "");
-    if (!codes.has(code)) {
-      throw new Error(`route ${entry.name} matches no line`);
+  const routeFiles = new Set<string>();
+  for await (const entry of Deno.readDir(resolvedRoutesDir)) {
+    if (entry.isFile && entry.name.endsWith(".geojson")) {
+      routeFiles.add(entry.name);
+    }
+  }
+  for (const name of routeFiles) {
+    const code = name.replace(/\.geojson$/, "");
+    const baseCode = code.endsWith("-return")
+      ? code.slice(0, -"-return".length)
+      : code;
+    if (!codes.has(baseCode)) {
+      throw new Error(`route ${name} matches no line`);
+    }
+    if (code.endsWith("-return") && !routeFiles.has(`${baseCode}.geojson`)) {
+      throw new Error(`route ${name} has no go counterpart`);
     }
     const points = parseGeoJson(
-      await Deno.readTextFile(new URL(entry.name, routesDir)),
+      await Deno.readTextFile(new URL(name, resolvedRoutesDir)),
     );
     if (points.length > 1000) {
       throw new Error(
@@ -301,12 +317,12 @@ export async function buildBundle(
       throw new Error(`route ${code} polyline exceeds 8 KB`);
     }
     const hash = await sha12(poly);
-    const name = `${code}.${hash}.json`;
+    const outName = `${code}.${hash}.json`;
     await Deno.writeTextFile(
-      new URL(`routes/${name}`, BUILD_DIR),
+      new URL(`routes/${outName}`, BUILD_DIR),
       JSON.stringify({ code, polyline: poly }),
     );
-    routes[code] = `routes/${name}`;
+    routes[code] = `routes/${outName}`;
   }
 
   let stopsName: string | null = null;
