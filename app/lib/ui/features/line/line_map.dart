@@ -64,6 +64,11 @@ class LineMap extends StatefulWidget {
     required this.onLocateBus,
     this.httpClient,
     this.routePoints = const <LatLng>[],
+    this.returnRoutePoints = const <LatLng>[],
+    this.returnPoints,
+    this.goPoints,
+    this.goRoutePoints,
+    this.backPoints,
     this.stops = const <GlobalStop>[],
     this.onStopTap,
     this.dashedRoute = false,
@@ -91,6 +96,25 @@ class LineMap extends StatefulWidget {
 
   /// Route polyline points, empty until route data exists.
   final List<LatLng> routePoints;
+  /// Return-direction polyline points.
+  final List<LatLng> returnRoutePoints;
+
+  /// Alias for [returnRoutePoints].
+  final List<LatLng>? returnPoints;
+
+  /// Alias for [routePoints].
+  final List<LatLng>? goPoints;
+
+  /// Alias for [routePoints].
+  final List<LatLng>? goRoutePoints;
+
+  /// Alias for [returnRoutePoints].
+  final List<LatLng>? backPoints;
+
+  List<LatLng> get _effectiveRoutePoints =>
+      goRoutePoints ?? goPoints ?? routePoints;
+  List<LatLng> get _effectiveReturnRoutePoints =>
+      returnPoints ?? backPoints ?? returnRoutePoints;
 
   /// Every known global stop, drawn as small dots under the vehicles.
   /// Tappable only at [stopTapMinZoom]; below it they stay visible but
@@ -198,7 +222,7 @@ class LineMapState extends State<LineMap> {
         oldWidget.viewerPosition == null &&
         !widget.panned &&
         widget.vehicles.isEmpty &&
-        widget.routePoints.isEmpty) {
+        widget._effectiveRoutePoints.isEmpty) {
       _viewerFitted = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && !widget.panned) {
@@ -208,7 +232,7 @@ class LineMapState extends State<LineMap> {
     }
     if (!_routeFitted &&
         oldWidget.routePoints.isEmpty &&
-        widget.routePoints.isNotEmpty &&
+        widget._effectiveRoutePoints.isNotEmpty &&
         widget.vehicles.isEmpty &&
         !widget.panned) {
       _routeFitted = true;
@@ -345,7 +369,9 @@ class LineMapState extends State<LineMap> {
       _map.move(points.first, vehicleFocusZoom);
       return;
     }
-    final List<LatLng> route = widget.routePoints;
+    final List<LatLng> route = widget._effectiveRoutePoints.isNotEmpty
+        ? widget._effectiveRoutePoints
+        : widget._effectiveReturnRoutePoints;
     if (route.length >= 2) {
       _map.fitCamera(
         CameraFit.bounds(
@@ -407,21 +433,44 @@ class LineMapState extends State<LineMap> {
                 // Premium muting without a GPU cost: one tinted box above
                 // the tiles. No ColorFiltered, no blend mode, no blur.
                 ColoredBox(color: colors.mapScrim),
-                if (widget.routePoints.isNotEmpty) ...<Widget>[
+                if (widget._effectiveRoutePoints.isNotEmpty) ...<Widget>[
                   _routeLayer(
+                    points: widget._effectiveRoutePoints,
                     color: colors.bg,
                     width: routeCasingDp,
                     dashed: false,
                   ),
                   _routeLayer(
+                    points: widget._effectiveRoutePoints,
                     color: _lineColor(context),
                     width: routeStrokeDp,
                     dashed: widget.dashedRoute,
                   ),
                   RouteDirectionLayer(
-                    points: widget.routePoints,
+                    points: widget._effectiveRoutePoints,
                     fill: colors.surface,
                     outline: _lineColor(context),
+                    maxArrows: maxRouteArrows,
+                  ),
+                ],
+                if (widget._effectiveReturnRoutePoints.isNotEmpty) ...<Widget>[
+                  _routeLayer(
+                    points: widget._effectiveReturnRoutePoints,
+                    color: colors.bg,
+                    width: routeCasingDp,
+                    dashed: false,
+                  ),
+                  _routeLayer(
+                    points: widget._effectiveReturnRoutePoints,
+                    color: _lineColor(context).withValues(alpha: 0.55),
+                    width: routeStrokeDp,
+                    dashed: true,
+                  ),
+                  RouteDirectionLayer(
+                    points: widget._effectiveReturnRoutePoints.reversed
+                        .toList(),
+                    fill: colors.surface,
+                    outline: _lineColor(context).withValues(alpha: 0.75),
                     maxArrows: maxRouteArrows,
                   ),
                 ],
@@ -554,6 +603,7 @@ class LineMapState extends State<LineMap> {
 
   /// One route polyline: the casing under the coloured stroke.
   Widget _routeLayer({
+    required List<LatLng> points,
     required Color color,
     required double width,
     bool dashed = false,
@@ -561,7 +611,7 @@ class LineMapState extends State<LineMap> {
     return PolylineLayer<Object>(
       polylines: <Polyline<Object>>[
         Polyline<Object>(
-          points: widget.routePoints,
+          points: points,
           strokeWidth: width,
           color: color,
           pattern: dashed
