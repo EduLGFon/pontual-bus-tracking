@@ -147,14 +147,28 @@ export function toGeoJson(points: Point[]): string {
   });
 }
 
+/** Build the output filename for a route shape. `direction` is "go" (default)
+ *  or "return"; the return shape uses the "<code>-return" slot so it does
+ *  not overwrite the go shape. */
+export function routeFileName(code: string, direction = "go"): string {
+  const suffix = direction === "return" && !code.endsWith("-return")
+    ? "-return"
+    : "";
+  return `${code}${suffix}.geojson`;
+}
+
 if (import.meta.main) {
-  const [input, code, outDir] = Deno.args;
-  if (!input || !code || !outDir) {
+  const [input, rawCode, outDir, directionArg] = Deno.args;
+  if (!input || !rawCode || !outDir) {
     console.error(
-      "usage: route_main.ts <trace.gpx|trace.geojson> <code> <data/routes dir>",
+      "usage: route_main.ts <trace.gpx|trace.geojson> <code> <data/routes dir> [go|return]",
     );
     Deno.exit(2);
   }
+  const direction = directionArg === "return" ? "return" : "go";
+  const code = direction === "return" && !rawCode.endsWith("-return")
+    ? `${rawCode}-return`
+    : rawCode;
   if (!/^[a-z0-9-]{2,40}$/.test(code)) {
     console.error("bad code");
     Deno.exit(2);

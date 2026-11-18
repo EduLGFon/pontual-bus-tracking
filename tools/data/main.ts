@@ -285,7 +285,13 @@ export async function buildBundle(
   for await (const entry of Deno.readDir(routesDir)) {
     if (!entry.isFile || !entry.name.endsWith(".geojson")) continue;
     const code = entry.name.replace(/\.geojson$/, "");
-    if (!codes.has(code)) {
+    // Backward-compatible direction slot: a return shape is stored under
+    // "<code>-return" while the go/fallback shape keeps the bare "<code>"
+    // key, so single-code readers (server loadLinesFromDir) still resolve.
+    const baseCode = code.endsWith("-return")
+      ? code.slice(0, -"-return".length)
+      : code;
+    if (!codes.has(baseCode)) {
       throw new Error(`route ${entry.name} matches no line`);
     }
     const points = parseGeoJson(
