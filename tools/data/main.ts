@@ -266,6 +266,7 @@ async function sha12(text: string): Promise<string> {
 export async function buildBundle(
   files: LineFile[],
   stops: StopPoint[] = [],
+  routesDir?: string | URL,
 ): Promise<Record<string, unknown>> {
   const { encodePolyline, parseGeoJson } = await import("../route/main.ts");
   const lines = files.map((f) => f.data).sort((a, b) =>
@@ -280,10 +281,14 @@ export async function buildBundle(
   await Deno.mkdir(new URL("routes/", BUILD_DIR), { recursive: true });
   await Deno.writeTextFile(new URL(linesName, BUILD_DIR), linesText);
 
+  const resolvedRoutesDir = routesDir === undefined
+    ? new URL("../routes/", LINES_DIR)
+    : routesDir instanceof URL
+    ? routesDir
+    : new URL(routesDir, LINES_DIR);
   const routes: Record<string, string> = {};
-  const routesDir = new URL("../routes/", LINES_DIR);
   const routeFiles = new Set<string>();
-  for await (const entry of Deno.readDir(routesDir)) {
+  for await (const entry of Deno.readDir(resolvedRoutesDir)) {
     if (entry.isFile && entry.name.endsWith(".geojson")) {
       routeFiles.add(entry.name);
     }
@@ -300,7 +305,7 @@ export async function buildBundle(
       throw new Error(`route ${name} has no go counterpart`);
     }
     const points = parseGeoJson(
-      await Deno.readTextFile(new URL(name, routesDir)),
+      await Deno.readTextFile(new URL(name, resolvedRoutesDir)),
     );
     if (points.length > 1000) {
       throw new Error(

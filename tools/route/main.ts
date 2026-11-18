@@ -176,14 +176,6 @@ export function resolveRouteCode(
     : rawCode;
 }
 
-// Backward/forward-compatible aliases for callers/tests.
-export const outputCode = resolveRouteCode;
-export const parseDirection = (v?: string): "go" | "return" => {
-  if (v === undefined || v === "go") return "go";
-  if (v === "return") return "return";
-  throw new Error("bad direction");
-};
-
 if (import.meta.main) {
   const [input, rawCode, outDir, directionArg] = Deno.args;
   if (!input || !rawCode || !outDir) {
@@ -197,10 +189,6 @@ if (import.meta.main) {
     code = resolveRouteCode(rawCode, directionArg);
   } catch (e) {
     console.error((e as Error).message);
-    Deno.exit(2);
-  }
-  if (!/^[a-z0-9-]{2,40}$/.test(code)) {
-    console.error("bad code");
     Deno.exit(2);
   }
   const text = await Deno.readTextFile(input);
@@ -219,9 +207,10 @@ if (import.meta.main) {
     console.error("polyline exceeds 8 KB");
     Deno.exit(1);
   }
+  const direction = directionArg === "return" ? "return" : "go";
   await Deno.mkdir(outDir, { recursive: true });
   await Deno.writeTextFile(
-    `${outDir}/${routeFileName(code, "go")}`,
+    `${outDir}/${routeFileName(rawCode, direction)}`,
     toGeoJson(simple),
   );
   console.log(

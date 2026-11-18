@@ -74,3 +74,66 @@ Deno.test("resolveRouteCode supports long line codes", () => {
   const code = "22-santo-antonio-aviacao-via-jacui";
   assertEquals(resolveRouteCode(code, "return"), `${code}-return`);
 });
+
+Deno.test("CLI writes return shape for a 34-char code", async () => {
+  const tmp = await Deno.makeTempDir();
+  const trace = `${tmp}/trace.geojson`;
+  await Deno.writeTextFile(
+    trace,
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+    }),
+  );
+  const outDir = `${tmp}/routes`;
+  await Deno.mkdir(outDir, { recursive: true });
+  const code = "22-santo-antonio-aviacao-via-jacui";
+  const cmd = new Deno.Command("deno", {
+    args: [
+      "run",
+      "--allow-read",
+      "--allow-write",
+      "route/main.ts",
+      trace,
+      code,
+      outDir,
+      "return",
+    ],
+    cwd: new URL("..", import.meta.url).pathname,
+  });
+  const { code: exitCode } = await cmd.output();
+  assertEquals(exitCode, 0);
+  const st = await Deno.stat(`${outDir}/${code}-return.geojson`);
+  assert(st.isFile);
+  await Deno.remove(tmp, { recursive: true });
+});
+
+Deno.test("CLI rejects an unknown direction", async () => {
+  const tmp = await Deno.makeTempDir();
+  const trace = `${tmp}/trace.geojson`;
+  await Deno.writeTextFile(
+    trace,
+    JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+    }),
+  );
+  const outDir = `${tmp}/routes`;
+  await Deno.mkdir(outDir, { recursive: true });
+  const cmd = new Deno.Command("deno", {
+    args: [
+      "run",
+      "--allow-read",
+      "--allow-write",
+      "route/main.ts",
+      trace,
+      "abc",
+      outDir,
+      "retrun",
+    ],
+    cwd: new URL("..", import.meta.url).pathname,
+  });
+  const { code: exitCode } = await cmd.output();
+  assertEquals(exitCode, 2);
+  await Deno.remove(tmp, { recursive: true });
+});
