@@ -377,9 +377,12 @@ class _LineScreenState extends ConsumerState<LineScreen>
         ref.watch(allStopsProvider).value ?? const <GlobalStop>[];
     final String code = _staticLine?.code ?? '';
     final int? lineId = _staticLine?.id;
-    final List<latlong2.LatLng> routePoints = (code.isEmpty || lineId == null)
-        ? const <latlong2.LatLng>[]
+    final ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}) decoded =
+        (code.isEmpty || lineId == null)
+        ? (go: const <latlong2.LatLng>[], back: const <latlong2.LatLng>[])
         : ref.watch(decodedRouteProvider((lineId: lineId, code: code)));
+    final List<latlong2.LatLng> routePoints = decoded.go;
+    final List<latlong2.LatLng> returnRoutePoints = decoded.back;
     return LineMap(
       // Global key so the parent can command the camera without rebuilding
       // the map when the sheet moves.
@@ -389,6 +392,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
       tileUrlTemplate: tileUrl,
       stops: stops,
       routePoints: routePoints,
+      returnRoutePoints: returnRoutePoints,
       dashedRoute: !(_staticLine?.pilot ?? false),
       panned: _panned,
       selectedKey: _selectedKey,
