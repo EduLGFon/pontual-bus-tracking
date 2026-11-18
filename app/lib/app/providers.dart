@@ -296,17 +296,6 @@ final learnedRouteProvider = FutureProvider.autoDispose
 
 /// Convenience: primary learned polyline only, for callers that expect a
 /// single string. Null when unavailable or fallback.
-final learnedRoutePolylineProvider = FutureProvider.autoDispose
-    .family<String?, int>((Ref ref, int lineId) async {
-      final LearnedRoute? r = await ref.watch(
-        learnedRouteProvider(lineId).future,
-      );
-      if (r != null && !r.fallback && r.polyline != null) {
-        return r.polyline;
-      }
-      return null;
-    });
-
 /// Learned stops for a line id. Null when unavailable.
 final learnedStopsProvider = FutureProvider.autoDispose
     .family<LearnedStopsResult?, int>((Ref ref, int lineId) async {
@@ -415,18 +404,6 @@ final decodedRouteProvider = Provider.autoDispose
       }
       return (go: go, back: back);
     });
-
-/// Convenience provider exposing only the return direction points.
-final decodedReturnRouteProvider = Provider.autoDispose
-    .family<List<latlong2.LatLng>, ({int lineId, String code})>((
-      Ref ref,
-      ({int lineId, String code}) args,
-    ) {
-      return ref.watch(decodedRouteProvider(args)).back;
-    });
-
-/// Alias for [decodedRouteProvider].
-final decodedRoutesProvider = decodedRouteProvider;
 
 /// Lines name from an already-decoded manifest. Parses once per load.
 String _linesNameOfManifest(Map<String, dynamic>? decoded, String manifest) {

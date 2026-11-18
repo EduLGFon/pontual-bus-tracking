@@ -8,8 +8,6 @@ class LearnedRoute {
     required this.direction,
     required this.polyline,
     this.returnPolyline,
-    this.returnDirection,
-    this.polylines = const <int, String>{},
     required this.trips,
     required this.computedAt,
     required this.fallback,
@@ -27,12 +25,6 @@ class LearnedRoute {
   /// Encoded polyline for the opposite direction, when published.
   final String? returnPolyline;
 
-  /// Direction number of [returnPolyline], when known.
-  final int? returnDirection;
-
-  /// All direction -> polyline pairs parsed from the payload.
-  final Map<int, String> polylines;
-
   /// Number of trips contributing to this route.
   final int trips;
 
@@ -42,99 +34,65 @@ class LearnedRoute {
   /// Whether the payload falls back to static data.
   final bool fallback;
 
-  static const List<String> _secondaryKeys = <String>[
-    'return_polyline',
-    'polyline_return',
-    'returnPolyline',
-    'polylineReturn',
-    'secondary_polyline',
-    'polyline_secondary',
-    'polyline2',
-    'polyline_back',
-    'back_polyline',
-  ];
-
   /// Parses a learned route from JSON. Tolerant of old single-direction
   /// payloads and of several both-directions shapes.
+  /// Parses a learned route from JSON. Supports the pinned server shape
+  /// ({v, dir, polyline, routes:[{dir,polyline,version,trips}], ...})
+  /// and the legacy single-direction payload (no routes key).
   factory LearnedRoute.fromJson(Map<String, dynamic> json) {
     final int primaryDir = (json['dir'] as num?)?.toInt() ?? 0;
-    final String? primaryPoly = json['polyline'] as String?;
+    String? primaryPoly = json['polyline'] as String?;
+    final int version = (json['v'] as num?)?.toInt() ?? 0;
+    final int trips = (json['trips'] as num?)?.toInt() ?? 0;
+    final String? computedAt = json['computed_at'] as String?;
+    final bool fallback = json['fallback'] as bool? ?? false;
 
-    final Map<int, String> map = <int, String>{};
-    if (primaryPoly != null) {
-      map[primaryDir] = primaryPoly;
-    }
-
-    // Both-directions payload as a list of route objects.
-    final Object? routesRaw =
-        json['routes'] ?? json['directions'] ?? json['polylines'];
-    if (routesRaw is List) {
-      for (final dynamic e in routesRaw) {
+    // routes[] entries.
+    final List<Map<String, dynamic>> routes = <Map<String, dynamic>>[];
+    final Object? rawRoutes = json['routes'];
+    if (rawRoutes is List) {
+      for (final dynamic e in rawRoutes) {
         if (e is Map) {
-          final Map<String, dynamic> m = e.cast<String, dynamic>();
-          final num? d =
-              m['dir'] as num? ?? m['direction'] as num? ?? m['d'] as num?;
-          final Object? p = m['polyline'] ?? m['poly'] ?? m['route'];
-          if (p is String && d != null) {
-            map[d.toInt()] = p;
-          } else if (p is String && map.isEmpty) {
-            map[primaryDir] = p;
-          }
-        } else if (e is String) {
-          // Bare polyline list: assign sequential directions.
-          final int dir = map.length;
-          map[dir == 0 ? primaryDir : (primaryDir == 0 ? 1 : 0)] = e;
+          routes.add(e.cast<String, dynamic>());
         }
-      }
-    } else if (routesRaw is Map) {
-      routesRaw.forEach((dynamic k, dynamic v) {
-        final int? d = int.tryParse(k.toString());
-        if (v is String && d != null) {
-          map[d] = v;
-        } else if (v is Map) {
-          final Map<String, dynamic> m = v.cast<String, dynamic>();
-          final num? dd = m['dir'] as num? ?? m['direction'] as num? ?? d;
-          final Object? p = m['polyline'] ?? m['poly'] ?? m['route'];
-          if (p is String && dd != null) {
-            map[dd.toInt()] = p;
-          }
-        }
-      });
-    }
-
-    // Secondary polyline fields.
-    for (final String key in _secondaryKeys) {
-      final Object? p = json[key];
-      if (p is String) {
-        final int d = primaryDir == 0 ? 1 : 0;
-        map[d] = p;
       }
     }
 
     String? returnPoly;
-    int? returnDir;
-    for (final MapEntry<int, String> e in map.entries) {
-      if (e.key != primaryDir) {
-        returnPoly = e.value;
-        returnDir = e.key;
+    // Promote routes[0] to primary when top-level polyline is missing.
+    bool promoted = false;
+    if (primaryPoly == null && routes.isNotEmpty) {
+      final Map<String, dynamic> first = routes.first;
+      primaryPoly = first['polyline'] as String?;
+      promoted = true;
+    }
+    final int resolvedDir = promoted
+        ? ((routes.first['dir'] as num?)?.toInt() ?? primaryDir)
+        : primaryDir;
+
+    // Secondary: first routes entry whose dir != resolved primary dir.
+    for (final Map<String, dynamic> r in routes) {
+      final int? d = (r['dir'] as num?)?.toInt();
+      final String? p = r['polyline'] as String?;
+      if (p != null && d != null && d != resolvedDir) {
+        returnPoly = p;
         break;
       }
     }
 
-    final String? resolvedPrimary =
-        primaryPoly ??
-        (map.isNotEmpty ? map[primaryDir] ?? map.values.first : null);
+    // Avoid double-exposing promoted primary as return.
+    if (promoted) {
+      returnPoly = null;
+    }
 
     return LearnedRoute(
-      version: (json['v'] as num?)?.toInt() ?? 0,
-      direction: primaryDir,
-      polyline: resolvedPrimary,
+      version: version,
+      direction: resolvedDir,
+      polyline: primaryPoly,
       returnPolyline: returnPoly,
-      returnDirection: returnDir,
-      polylines: Map<int, String>.unmodifiable(map),
-      trips: (json['trips'] as num?)?.toInt() ?? 0,
-      computedAt: json['computed_at'] as String?,
-      fallback: json['fallback'] as bool? ?? false,
+      trips: trips,
+      computedAt: computedAt,
+      fallback: fallback,
     );
   }
 }

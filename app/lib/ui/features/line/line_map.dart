@@ -65,10 +65,6 @@ class LineMap extends StatefulWidget {
     this.httpClient,
     this.routePoints = const <LatLng>[],
     this.returnRoutePoints = const <LatLng>[],
-    this.returnPoints,
-    this.goPoints,
-    this.goRoutePoints,
-    this.backPoints,
     this.stops = const <GlobalStop>[],
     this.onStopTap,
     this.dashedRoute = false,
@@ -96,25 +92,12 @@ class LineMap extends StatefulWidget {
 
   /// Route polyline points, empty until route data exists.
   final List<LatLng> routePoints;
+
   /// Return-direction polyline points.
   final List<LatLng> returnRoutePoints;
 
-  /// Alias for [returnRoutePoints].
-  final List<LatLng>? returnPoints;
-
-  /// Alias for [routePoints].
-  final List<LatLng>? goPoints;
-
-  /// Alias for [routePoints].
-  final List<LatLng>? goRoutePoints;
-
-  /// Alias for [returnRoutePoints].
-  final List<LatLng>? backPoints;
-
-  List<LatLng> get _effectiveRoutePoints =>
-      goRoutePoints ?? goPoints ?? routePoints;
-  List<LatLng> get _effectiveReturnRoutePoints =>
-      returnPoints ?? backPoints ?? returnRoutePoints;
+  List<LatLng> get _effectiveRoutePoints => routePoints;
+  List<LatLng> get _effectiveReturnRoutePoints => returnRoutePoints;
 
   /// Every known global stop, drawn as small dots under the vehicles.
   /// Tappable only at [stopTapMinZoom]; below it they stay visible but
@@ -231,7 +214,7 @@ class LineMapState extends State<LineMap> {
       });
     }
     if (!_routeFitted &&
-        oldWidget.routePoints.isEmpty &&
+        oldWidget._effectiveRoutePoints.isEmpty &&
         widget._effectiveRoutePoints.isNotEmpty &&
         widget.vehicles.isEmpty &&
         !widget.panned) {
