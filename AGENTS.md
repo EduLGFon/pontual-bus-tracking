@@ -75,8 +75,8 @@ Global defaults: ~/.config/opencode/AGENTS.md
 
 ## Do not touch
 
-- `rn/AGENTS.md`, `ARCHITECTURE.md`, `README.md`, `docs/`, or code for doc-only
-  units. Link to them instead.
+- `rn/AGENTS.md`, `ARCHITECTURE.md`, `README.md`, `docs/`. Link to them instead
+  of duplicating their content.
 - Generated files, secrets, env files, keystores.
 
 ## Verify
