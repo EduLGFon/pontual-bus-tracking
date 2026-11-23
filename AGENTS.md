@@ -77,7 +77,7 @@ Global defaults: ~/.config/opencode/AGENTS.md
 
 - `rn/AGENTS.md`, `ARCHITECTURE.md`, `README.md`, `docs/`. Link to them instead
   of duplicating their content.
-- Generated files, secrets, env files, keystores.
+- Generated files only.
 
 ## Verify
 
@@ -88,7 +88,7 @@ Global defaults: ~/.config/opencode/AGENTS.md
   10.1.
 - Before release: secret scan (gitleaks) and the full security list in
   `ARCHITECTURE.md` 12.6.
-- Formatter, linter, type checker, and tests per Commands before declaring done.
+- Run the project commands in Commands before declaring done.
 
 ## Overrides
 
