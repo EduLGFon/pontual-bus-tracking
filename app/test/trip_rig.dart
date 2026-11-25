@@ -97,12 +97,20 @@ class FakeTripIntents implements TripIntentStore {
   /// When true, [write] throws instead of storing.
   bool throwOnWrite;
 
+  /// When set, [write] waits for this future before storing. Lets tests
+  /// park an old write across an end or a new trip.
+  Completer<void>? writeGate;
+
   @override
   Future<TripIntent?> read() async => current;
 
   @override
   Future<void> write(TripIntent intent) async {
     writes += 1;
+    final Completer<void>? gate = writeGate;
+    if (gate != null) {
+      await gate.future;
+    }
     if (throwOnWrite) {
       throw StateError('intent write failed');
     }

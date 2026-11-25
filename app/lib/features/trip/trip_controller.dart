@@ -193,6 +193,11 @@ class TripController extends ChangeNotifier {
   /// successful ping even when the disk write is throttled.
   int _lastAliveAtMs = 0;
 
+  /// Serialized intent storage chain. Every write and clear is appended so
+  /// a slow write can never land after a later clear; each task carries the
+  /// trip generation captured at enqueue time and skips when it is stale.
+  Future<void> _intentWrites = Future<void>.value();
+
   /// Why the last [startTrip] returned false. Null after a successful
   /// start. The share flow maps this to a user-facing message.
   StartFailure? get failReason => _failReason;
@@ -528,46 +533,71 @@ class TripController extends ChangeNotifier {
   /// Persists the minimal trip intent for an interrupted-process resume.
   /// Best effort: storage errors never fail a trip. The disk write is
   /// throttled to one per 30 s unless [force] is set, while the in-memory
-  /// last-alive time still advances on every call.
+  /// last-alive time still advances on every call. The write is queued
+  /// behind any earlier intent task and skipped when the trip generation
+  /// it was enqueued for is gone.
   Future<void> _persistIntent({
     required int nowMs,
     required int lastAliveAtMs,
     bool force = false,
-  }) async {
+  }) {
     _lastAliveAtMs = lastAliveAtMs;
     final int? lineId = _lineId;
     final int? startedAtMs = _startedAtMs;
     if (lineId == null || startedAtMs == null) {
-      return;
+      return Future<void>.value();
     }
     if (!force && nowMs - _lastIntentWriteMs < 30000) {
-      return;
+      return Future<void>.value();
     }
     _lastIntentWriteMs = nowMs;
-    try {
-      await _deps.tripIntents.write(
-        TripIntent(
-          lineId: lineId,
-          lineLabel: _lineLabel,
-          startedAtMs: startedAtMs,
-          lastAliveAtMs: _lastAliveAtMs,
-        ),
-      );
-    } catch (_) {
-      // Best effort: losing the resume hint must never fail a trip.
-    }
+    final int gen = _tripGen;
+    final int aliveAtMs = _lastAliveAtMs;
+    return _enqueueIntentWrite(() async {
+      if (_disposed || gen != _tripGen) {
+        return;
+      }
+      try {
+        await _deps.tripIntents.write(
+          TripIntent(
+            lineId: lineId,
+            lineLabel: _lineLabel,
+            startedAtMs: startedAtMs,
+            lastAliveAtMs: aliveAtMs,
+          ),
+        );
+      } catch (_) {
+        // Best effort: losing the resume hint must never fail a trip.
+      }
+    });
   }
 
-  /// Forgets the persisted intent. Best effort: a storage error never
-  /// fails a trip end.
-  Future<void> _clearIntent() async {
+  /// Forgets the persisted intent. Queued behind earlier intent tasks and
+  /// skipped when the trip generation it was enqueued for is gone, so a
+  /// late clear can never wipe a newer trip's intent. Best effort: a
+  /// storage error never fails a trip end.
+  Future<void> _clearIntent() {
     _lastIntentWriteMs = 0;
     _lastAliveAtMs = 0;
-    try {
-      await _deps.tripIntents.clear();
-    } catch (_) {
-      // Best effort: a failed clear must never fail a trip.
-    }
+    final int gen = _tripGen;
+    return _enqueueIntentWrite(() async {
+      if (_disposed || gen != _tripGen) {
+        return;
+      }
+      try {
+        await _deps.tripIntents.clear();
+      } catch (_) {
+        // Best effort: a failed clear must never fail a trip.
+      }
+    });
+  }
+
+  /// Appends one intent storage task to the serialized chain. The chain
+  /// continues even when a task fails; callers still see the task's error.
+  Future<void> _enqueueIntentWrite(Future<void> Function() task) {
+    final Future<void> next = _intentWrites.then((_) => task());
+    _intentWrites = next.then((_) {}, onError: (_) {});
+    return next;
   }
 
   /// Starts a trip on [lineId]. Returns false when consent is declined.
@@ -1383,6 +1413,7 @@ class TripController extends ChangeNotifier {
     TripFix fix,
     String end,
   ) async {
+    final int gen = _tripGen;
     try {
       final Result<TripInstruction> res = await _deps.api.startTrip(
         token,
@@ -1397,6 +1428,16 @@ class TripController extends ChangeNotifier {
       if (_disposed) {
         return;
       }
+      if (gen != _tripGen) {
+        // The trip ended or a newer one started while the resume POST was
+        // in flight. Never adopt the instruction, bump the generation, or
+        // finish the newer trip. If nothing is active, close the orphan
+        // record this revive just created.
+        if (res is Ok<TripInstruction> && _state is TripIdle) {
+          await _endOrphan(token);
+        }
+        return;
+      }
       if (!tripInProgress(_state)) {
         await _finish(token, TripEndKind.user, null);
         return;
@@ -1406,6 +1447,9 @@ class TripController extends ChangeNotifier {
         // stale 404s that must not touch the revived trip.
         _reviveAttempts = 0;
         _reviveNotBeforeMs = 0;
+        // This revive completed; clear its flag before the bump so the
+        // finally below cannot leave a newer revive marked in flight.
+        _reviving = false;
         _tripGen++;
         final TripInstruction inst = res.value;
         _onOutcome(
@@ -1421,10 +1465,13 @@ class TripController extends ChangeNotifier {
       }
       if (failure is ServerFailure && failure.code == 'consent') {
         await _deps.consentStore.clearPosted();
+        if (_disposed || gen != _tripGen) {
+          return;
+        }
       }
       await _finish(token, _kindFor(end), end);
     } catch (_) {
-      if (_disposed) {
+      if (_disposed || gen != _tripGen) {
         return;
       }
       // A thrown transport error is transient while the trip is live.
@@ -1434,7 +1481,22 @@ class TripController extends ChangeNotifier {
       }
       _onReviveTransientFailure();
     } finally {
-      _reviving = false;
+      // Only a revive that still owns the current generation may clear the
+      // in-flight flag; a late stale revive must not unblock a newer one.
+      if (gen == _tripGen) {
+        _reviving = false;
+      }
+    }
+  }
+
+  /// Best-effort DELETE for a server record created by a revive whose trip
+  /// generation no longer exists. Only called when no trip is active or
+  /// starting, so it can never close a newer trip's record.
+  Future<void> _endOrphan(String token) async {
+    try {
+      await _deps.api.endTrip(token).timeout(const Duration(seconds: 5));
+    } catch (_) {
+      // Best effort only.
     }
   }
 
@@ -1500,9 +1562,15 @@ class TripController extends ChangeNotifier {
         !tripInProgress(_state)) {
       return;
     }
+    final int gen = _tripGen;
     _checking = true;
     try {
       await supervisor.pollEnvironment(_deps.clock.nowMs());
+      if (_disposed || gen != _tripGen) {
+        // The round belongs to a trip that already ended: never apply it
+        // to the current one.
+        return;
+      }
       await _applyRound(supervisor, token: token);
     } finally {
       _checking = false;
@@ -1511,9 +1579,10 @@ class TripController extends ChangeNotifier {
 
   /// Applies one supervision round: ends, offline flips, sampling, prompt.
   Future<void> _applyRound(TripSupervisor supervisor, {String? token}) async {
-    if (_startedAtMs == null || !tripInProgress(_state)) {
+    if (_disposed || _startedAtMs == null || !tripInProgress(_state)) {
       return;
     }
+    final int gen = _tripGen;
     // Mid-trip subscription invariant: the fix broadcast must stay open
     // with a native subscription attached. If it is gone (unexpected
     // teardown, OS kill that the stream callbacks missed), end visibly
@@ -1565,10 +1634,15 @@ class TripController extends ChangeNotifier {
     }
     final LocationService? locations = _locations;
     if (locations != null) {
-      _samplingMode = await locations.requestMode(
+      final SamplingMode mode = await locations.requestMode(
         round.wanted,
         _deps.clock.nowMs(),
       );
+      if (_disposed || gen != _tripGen) {
+        // A newer trip owns the sampling mode now.
+        return;
+      }
+      _samplingMode = mode;
     }
     if (supervisor.promptVisible != hadPrompt ||
         supervisor.imprecise != hadImprecise) {
@@ -1662,8 +1736,17 @@ class TripController extends ChangeNotifier {
     String? detail, {
     bool keepIntent = false,
   }) async {
+    if (_disposed) {
+      return;
+    }
+    final int gen = _tripGen;
     if (!keepIntent) {
       await _clearIntent();
+    }
+    if (_disposed || gen != _tripGen) {
+      // A newer trip generation owns the controller now. Never stop the
+      // service or apply this end to it.
+      return;
     }
     await _stopLocal();
     try {

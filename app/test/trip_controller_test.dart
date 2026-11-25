@@ -2207,6 +2207,60 @@ void main() {
     await r.positions.close();
   });
 
+  test('dispose does not clear the stored intent', () async {
+    final rig.Rig r = rig.rig(rig.happy());
+    await rig.start(r);
+    final TripIntent? before = r.intents.current;
+    expect(before, isNotNull);
+    r.controller.dispose();
+    await flushMicrotasks();
+    // A process teardown keeps the resume hint; only an explicit end clears.
+    expect(r.intents.current, same(before));
+    await r.positions.close();
+  });
+
+  test('a delayed intent write cannot resurrect a cleared intent', () async {
+    final FakeClock clock = FakeClock(100000);
+    final rig.Rig r = rig.rig(rig.happy(), clock: clock);
+    await rig.start(r);
+    final Completer<void> gate = Completer<void>();
+    r.intents.writeGate = gate;
+    clock.advance(30000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => r.intents.writes == 2);
+    // The write is parked inside the store; endTrip's clear queues behind
+    // it and must still win after the old write finally lands.
+    final Future<void> ending = r.controller.endTrip();
+    await flushMicrotasks();
+    expect(r.intents.current, isNotNull);
+    gate.complete();
+    await ending;
+    expect(r.intents.current, isNull);
+    // A new trip writes its own intent afterwards; the old write cannot
+    // land again and overwrite it.
+    r.intents.writeGate = null;
+    bool? started;
+    unawaited(
+      r.controller
+          .startTrip(
+            lineId: 9,
+            lineLabel: '9',
+            showConsent: () async => true,
+            showPermissions: () async {},
+          )
+          .then((bool v) => started = v),
+    );
+    for (int i = 0; i < 100 && started == null; i++) {
+      r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+      await Future<void>.microtask(() {});
+    }
+    expect(started, isTrue);
+    expect(r.intents.current?.lineId, 9);
+    expect(r.intents.current?.startedAtMs, 130000);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
   test('an automatic end clears the stored intent', () async {
     final FakeClock clock = FakeClock(100000);
     final rig.Rig r = rig.rig(
@@ -2302,6 +2356,58 @@ void main() {
     expect(r.controller.endKind, isNull);
     expect(r.controller.isOffline, isFalse);
     expect(r.intents.current, isNotNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('a user end during an in-flight revive cleans up the orphan', () async {
+    final FakeClock clock = FakeClock(100000);
+    int starts = 0;
+    int deletes = 0;
+    final Completer<http.Response> reviveStart = Completer<http.Response>();
+    final MockClient client = MockClient((http.Request req) async {
+      final String path = req.url.path;
+      if (path == '/v1/devices') {
+        return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+      }
+      if (path == '/v1/consents') {
+        return http.Response('{"ok":true}', 200);
+      }
+      if (path == '/v1/trip') {
+        if (req.method == 'DELETE') {
+          deletes += 1;
+          return http.Response('', 204);
+        }
+        starts += 1;
+        if (starts > 1) {
+          return reviveStart.future;
+        }
+        return http.Response('{"r":"W","n":20}', 201);
+      }
+      if (path == '/v1/trip/ping') {
+        return http.Response('{"e":"gone"}', 404);
+      }
+      return http.Response('{}', 404);
+    });
+    final rig.Rig r = rig.rig(client, clock: clock);
+    await rig.start(r);
+    expect(starts, 1);
+    clock.advance(20000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => starts == 2);
+    // The rider ends the trip while the resume POST is still in flight.
+    await r.controller.endTrip();
+    expect(r.controller.state, isA<TripIdle>());
+    expect(r.controller.endKind, TripEndKind.user);
+    expect(deletes, 1);
+    // The late revive must not resurrect or adopt the trip; its orphaned
+    // server record is closed instead.
+    reviveStart.complete(http.Response('{"r":"W","n":20}', 201));
+    await settleUntil(() => deletes == 2);
+    expect(deletes, 2);
+    expect(r.controller.state, isA<TripIdle>());
+    expect(r.controller.endKind, TripEndKind.user);
+    expect(r.intents.current, isNull);
     r.controller.dispose();
     await r.positions.close();
   });
