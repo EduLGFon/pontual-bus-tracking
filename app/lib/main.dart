@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:pontual/app/providers.dart';
 import 'package:pontual/core/diagnostics/diagnostics_uploader.dart';
+import 'package:pontual/features/trip/resume_flow.dart';
 import 'package:pontual/core/logging/log.dart';
 import 'package:pontual/ui/adapters/local_stores.dart' show diagnosticsOptInKey;
 import 'package:pontual/data/prefs/theme_store.dart';
@@ -61,6 +62,7 @@ class _PontualAppState extends ConsumerState<PontualApp>
       // ARCHITECTURE.md 9.5 S03: live dots refresh on resumed, never on a timer.
       unawaited(ref.read(liveRefresherProvider).refresh());
       unawaited(_uploadDiagnostics());
+      _resumeActiveTrip();
     }
   }
 
@@ -109,7 +111,15 @@ class _PontualAppState extends ConsumerState<PontualApp>
       ref.read(linesProvider);
       // Cold-start diagnostics upload, debounced.
       _scheduleDiagnosticsUpload();
+      _resumeActiveTrip();
     });
+  }
+
+  void _resumeActiveTrip() {
+    if (!mounted) {
+      return;
+    }
+    unawaited(resumeActiveTrip(ProviderScope.containerOf(context)));
   }
 
   @override
