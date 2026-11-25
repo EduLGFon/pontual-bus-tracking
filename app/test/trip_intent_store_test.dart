@@ -133,6 +133,13 @@ void main() {
     expect(await const TripIntentStore().read(), isNull);
   });
 
+  test('non-string stored value reads as null without throwing', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      tripIntentPrefsKey: 123,
+    });
+    expect(await const TripIntentStore().read(), isNull);
+  });
+
   test('read never throws on arbitrary values', () async {
     for (final String raw in <String>['', '{}', '{"v":1}', 'null', '5']) {
       await putRaw(raw);

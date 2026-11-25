@@ -21,13 +21,18 @@ class TripIntentStore {
   const TripIntentStore();
 
   /// Returns the stored intent, or null when absent or unusable.
+  /// Never throws: storage access and decoding both fail safe to null.
   Future<TripIntent?> read() async {
-    final SharedPreferences prefs = await SharedPreferences.getInstance();
-    final String? raw = prefs.getString(tripIntentPrefsKey);
-    if (raw == null) {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(tripIntentPrefsKey);
+      if (raw == null) {
+        return null;
+      }
+      return _decodeTripIntent(raw);
+    } on Object {
       return null;
     }
-    return _decodeTripIntent(raw);
   }
 
   /// Persists the intent for a later resume offer.
