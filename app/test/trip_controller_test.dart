@@ -1025,6 +1025,62 @@ void main() {
     await r.positions.close();
   });
 
+  test('a failed startup handshake persists no intent', () async {
+    // The server accepted the start but the device cannot share. A failed
+    // start must not auto-resume on the next launch.
+    bool postSeen = false;
+    final Completer<http.Response> hangingStart = Completer<http.Response>();
+    final MockClient client = MockClient((http.Request req) async {
+      final String path = req.url.path;
+      if (path == '/v1/devices') {
+        return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+      }
+      if (path == '/v1/consents') {
+        return http.Response('{"ok":true}', 200);
+      }
+      if (path == '/v1/trip') {
+        if (req.method == 'DELETE') {
+          return http.Response('', 204);
+        }
+        postSeen = true;
+        return hangingStart.future;
+      }
+      if (path == '/v1/trip/ping') {
+        return http.Response('{"r":"L","n":15}', 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final rig.Rig r = rig.rig(client);
+    bool? started;
+    unawaited(
+      r.controller
+          .startTrip(
+            lineId: 7,
+            lineLabel: '7',
+            showConsent: () async => true,
+            showPermissions: () async {},
+          )
+          .then((bool v) => started = v),
+    );
+    for (int i = 0; i < 100 && !postSeen; i++) {
+      r.positions.add(rig.pos(8));
+      await Future<void>.microtask(() {});
+    }
+    expect(postSeen, isTrue);
+    r.positions.addError(StateError('OS kill during start'));
+    await Future<void>.delayed(Duration.zero);
+    hangingStart.complete(http.Response('{"r":"W","n":20}', 201));
+    for (int i = 0; i < 100 && started == null; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(started, isFalse);
+    expect(r.controller.failReason, StartFailure.service);
+    expect(r.intents.writes, 0);
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
   test('second concurrent trip reports busy', () async {
     // Permanent guard: two controllers must never share the process-wide
     // foreground service. The UI reopens the live trip; this static guard
@@ -2238,6 +2294,59 @@ void main() {
     expect(r.controller.state, isA<TripActive>());
     expect(r.controller.endKind, isNull);
     // Past the backoff the next revive succeeds and sharing continues.
+    reviveFails = false;
+    clock.advance(5000);
+    expect(r.controller.forcePingNow(), isTrue);
+    await settleUntil(() => starts == 3);
+    expect(r.controller.state, isA<TripActive>());
+    expect(r.controller.endKind, isNull);
+    expect(r.controller.isOffline, isFalse);
+    expect(r.intents.current, isNotNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('a bodyless 5xx revive failure keeps the trip and retries', () async {
+    final FakeClock clock = FakeClock(100000);
+    int starts = 0;
+    bool reviveFails = true;
+    final MockClient client = MockClient((http.Request req) async {
+      final String path = req.url.path;
+      if (path == '/v1/devices') {
+        return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+      }
+      if (path == '/v1/consents') {
+        return http.Response('{"ok":true}', 200);
+      }
+      if (path == '/v1/trip') {
+        if (req.method == 'DELETE') {
+          return http.Response('', 204);
+        }
+        starts += 1;
+        if (starts > 1 && reviveFails) {
+          // A proxy or restart without a JSON error body: BusApi maps it
+          // to ServerFailure('unknown'), which stays transient.
+          return http.Response('', 500);
+        }
+        return http.Response('{"r":"W","n":20}', 201);
+      }
+      if (path == '/v1/trip/ping') {
+        return http.Response('{"e":"gone"}', 404);
+      }
+      return http.Response('{}', 404);
+    });
+    final rig.Rig r = rig.rig(client, clock: clock);
+    await rig.start(r);
+    expect(starts, 1);
+    clock.advance(20000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => starts == 2);
+    await settleUntil(() => r.controller.isOffline);
+    // The bodyless 500 must not end a live trip or drop its intent.
+    expect(r.controller.state, isA<TripActive>());
+    expect(r.controller.endKind, isNull);
+    expect(r.intents.current, isNotNull);
+    // Past the 5 s backoff the retry succeeds and sharing continues.
     reviveFails = false;
     clock.advance(5000);
     expect(r.controller.forcePingNow(), isTrue);

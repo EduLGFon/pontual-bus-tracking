@@ -955,9 +955,6 @@ class TripController extends ChangeNotifier {
     _startedAtMs = resume ? (resumedStartedAtMs ?? nowMs) : nowMs;
     _supervisor?.begin(_startedAtMs!);
     _set(tripReduce(_state, TripEvent.startConfirmed));
-    // Persist before returning so a restart shortly after the start still
-    // sees the trip; the write is best effort and never fails the start.
-    await _persistIntent(nowMs: nowMs, lastAliveAtMs: nowMs, force: true);
     final int firstIntervalS = (started as Ok<TripInstruction>).value.intervalS;
     _intervalS = firstIntervalS;
     // Startup handshake: the foreground service must still be attached
@@ -977,6 +974,10 @@ class TripController extends ChangeNotifier {
       _set(const TripIdle());
       return false;
     }
+    // Persist only genuinely started trips, after the handshake, so a
+    // failed start cannot auto-resume on the next launch. Best effort: a
+    // storage error never fails the start.
+    await _persistIntent(nowMs: nowMs, lastAliveAtMs: nowMs, force: true);
     _active = this;
     // The create POST already sent the start fix to the server, so it is
     // the first send-time teleport baseline. Do not treat the next
@@ -1439,7 +1440,9 @@ class TripController extends ChangeNotifier {
 
   /// True when a failed revive may succeed on a later attempt. Rate,
   /// quota, capacity, and maintenance limits are server-side throttles,
-  /// not a dead record, so they never end a healthy trip.
+  /// not a dead record, so they never end a healthy trip. Bodyless 5xx
+  /// responses (proxies, restarts) surface as `unknown`/`server`/
+  /// `internal`/`unavailable` and are transient for the same reason.
   bool _isTransientReviveFailure(AppFailure failure) {
     if (failure is NetworkFailure ||
         failure is StorageFailure ||
@@ -1452,6 +1455,10 @@ class TripController extends ChangeNotifier {
         case 'quota':
         case 'capacity':
         case 'maint':
+        case 'unknown':
+        case 'server':
+        case 'internal':
+        case 'unavailable':
           return true;
       }
     }
