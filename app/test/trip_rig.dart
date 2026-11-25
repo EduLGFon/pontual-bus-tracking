@@ -11,6 +11,8 @@ import 'package:http/testing.dart';
 import 'package:pontual/core/time/clock.dart';
 import 'package:pontual/data/api/bus_api.dart';
 import 'package:pontual/data/prefs/consent_store.dart';
+import 'package:pontual/data/prefs/trip_intent_store.dart';
+import 'package:pontual/domain/trip/trip_intent.dart';
 import 'package:pontual/domain/trip/trip_state.dart';
 import 'package:pontual/features/trip/location_service.dart';
 import 'package:pontual/features/trip/permission_sheet.dart';
@@ -77,6 +79,43 @@ TripFix fix(double speed) {
   );
 }
 
+/// In-memory trip intent store. Counts writes and clears so tests can
+/// assert persistence without touching SharedPreferences.
+class FakeTripIntents implements TripIntentStore {
+  /// Creates a fake store.
+  FakeTripIntents({this.throwOnWrite = false});
+
+  /// Last intent written, or null after a clear.
+  TripIntent? current;
+
+  /// Number of writes attempted.
+  int writes = 0;
+
+  /// Number of clears attempted.
+  int clears = 0;
+
+  /// When true, [write] throws instead of storing.
+  bool throwOnWrite;
+
+  @override
+  Future<TripIntent?> read() async => current;
+
+  @override
+  Future<void> write(TripIntent intent) async {
+    writes += 1;
+    if (throwOnWrite) {
+      throw StateError('intent write failed');
+    }
+    current = intent;
+  }
+
+  @override
+  Future<void> clear() async {
+    clears += 1;
+    current = null;
+  }
+}
+
 /// Controller under test with its clock, gateway, and positions.
 class Rig {
   /// Creates a rig.
@@ -86,6 +125,7 @@ class Rig {
     this.gateway,
     this.positions,
     this.locations,
+    this.intents,
   );
 
   /// Controller under test.
@@ -104,6 +144,9 @@ class Rig {
   /// Location service owned by the controller under test.
   final LocationService locations;
 
+  /// In-memory trip intent store owned by the controller under test.
+  final FakeTripIntents intents;
+
   /// Simulates the app leaving the foreground.
   void background() => locations.handleLifecycle(false);
 
@@ -117,6 +160,7 @@ Rig rig(
   MockClient client, {
   MutableGateway? gateway,
   FakeClock? clock,
+  FakeTripIntents? tripIntents,
   GnssQualityReader? gnssReader,
   Timer Function(Duration, void Function())? createTimer,
   Future<Position> Function(LocationSettings settings)? oneShotPosition,
@@ -125,6 +169,7 @@ Rig rig(
   String? token;
   final MutableGateway gw = gateway ?? MutableGateway();
   final FakeClock clk = clock ?? FakeClock(100000);
+  final FakeTripIntents intents = tripIntents ?? FakeTripIntents();
   // Isolate the process-wide teardown gate per rig: a previous test's
   // unawaited stop must never consume this test's pump budget.
   LocationService.resetGateForTest();
@@ -152,11 +197,12 @@ Rig rig(
       consentVersion: 2,
       locations: () => locations,
       clock: clk,
+      tripIntents: intents,
       gnssReader: gnssReader,
       createTimer: createTimer ?? Timer.new,
     ),
   );
-  return Rig(controller, clk, gw, positions, locations);
+  return Rig(controller, clk, gw, positions, locations, intents);
 }
 
 /// HTTP double where every trip call succeeds.

@@ -13,10 +13,12 @@ import 'package:pontual/core/time/clock.dart';
 import 'package:pontual/data/api/bus_api.dart';
 import 'package:pontual/data/api/dto.dart';
 import 'package:pontual/data/prefs/consent_store.dart';
+import 'package:pontual/data/prefs/trip_intent_store.dart';
 import 'package:pontual/domain/trip/auto_end.dart';
 import 'package:pontual/domain/trip/sampling_policy.dart';
 import 'package:pontual/domain/trip/share_phases.dart';
 import 'package:pontual/domain/trip/sharing_health.dart';
+import 'package:pontual/domain/trip/trip_intent.dart';
 import 'package:pontual/domain/trip/trip_state.dart';
 import 'package:pontual/features/trip/consent_flow.dart';
 import 'package:pontual/features/trip/location_service.dart';
@@ -102,6 +104,7 @@ class TripDeps {
     required this.consentVersion,
     required this.locations,
     required this.clock,
+    this.tripIntents = const TripIntentStore(),
     this.gnssReader,
     this.createTimer = Timer.new,
   });
@@ -123,6 +126,11 @@ class TripDeps {
 
   /// Clock for durations.
   final Clock clock;
+
+  /// Minimal on-device record of an unfinished sharing session. The real
+  /// store persists to SharedPreferences so a process restart can offer
+  /// resume; tests inject an in-memory fake.
+  final TripIntentStore tripIntents;
 
   /// GNSS quality reader. Null production default uses the real native
   /// channel on Android and an empty stream elsewhere. Tests inject a
@@ -176,6 +184,14 @@ class TripController extends ChangeNotifier {
   /// Trip start time in ms for the elapsed ticker.
   int? get startedAtMs => _startedAtMs;
   int? _startedAtMs;
+
+  /// When the persisted intent was last written, in ms. Pings refresh the
+  /// on-device record at most every 30 s to bound prefs writes.
+  int _lastIntentWriteMs = 0;
+
+  /// Last time the app saw the trip alive, in ms. Updated on every
+  /// successful ping even when the disk write is throttled.
+  int _lastAliveAtMs = 0;
 
   /// Why the last [startTrip] returned false. Null after a successful
   /// start. The share flow maps this to a user-facing message.
@@ -372,9 +388,13 @@ class TripController extends ChangeNotifier {
   /// sent by this path. Null off-trip or before the first accepted fix.
   TripFix? get lastFix => _lastFix;
 
-  /// Whether this trip already survived one spurious `gone`. At most one
-  /// revive per trip, so a genuinely dead record still ends the trip.
-  bool _revivedOnce = false;
+  /// Consecutive transient revive failures. Drives the revive backoff so
+  /// a flaky network cannot turn a healthy trip into a dead one.
+  int _reviveAttempts = 0;
+
+  /// The trip stays active but does not retry the revive before this
+  /// moment, in ms. Zero means a revive may run immediately.
+  int _reviveNotBeforeMs = 0;
 
   /// True while a revive POST is in flight. Late duplicates of the
   /// outcome that triggered it are dropped, not finished.
@@ -505,16 +525,67 @@ class TripController extends ChangeNotifier {
     return Ok<String>(token);
   }
 
+  /// Persists the minimal trip intent for an interrupted-process resume.
+  /// Best effort: storage errors never fail a trip. The disk write is
+  /// throttled to one per 30 s unless [force] is set, while the in-memory
+  /// last-alive time still advances on every call.
+  Future<void> _persistIntent({
+    required int nowMs,
+    required int lastAliveAtMs,
+    bool force = false,
+  }) async {
+    _lastAliveAtMs = lastAliveAtMs;
+    final int? lineId = _lineId;
+    final int? startedAtMs = _startedAtMs;
+    if (lineId == null || startedAtMs == null) {
+      return;
+    }
+    if (!force && nowMs - _lastIntentWriteMs < 30000) {
+      return;
+    }
+    _lastIntentWriteMs = nowMs;
+    try {
+      await _deps.tripIntents.write(
+        TripIntent(
+          lineId: lineId,
+          lineLabel: _lineLabel,
+          startedAtMs: startedAtMs,
+          lastAliveAtMs: _lastAliveAtMs,
+        ),
+      );
+    } catch (_) {
+      // Best effort: losing the resume hint must never fail a trip.
+    }
+  }
+
+  /// Forgets the persisted intent. Best effort: a storage error never
+  /// fails a trip end.
+  Future<void> _clearIntent() async {
+    _lastIntentWriteMs = 0;
+    _lastAliveAtMs = 0;
+    try {
+      await _deps.tripIntents.clear();
+    } catch (_) {
+      // Best effort: a failed clear must never fail a trip.
+    }
+  }
+
   /// Starts a trip on [lineId]. Returns false when consent is declined.
   /// [firstFixTimeout] bounds the wait for the first accepted GPS fix;
   /// expiry sets [failReason] to [StartFailure.noGps]. [onPhase] reports
   /// phase transitions for the progress sheet; it never throws.
+  /// With [resume] the rider already granted permission before the
+  /// interruption: the flow checks instead of prompting and posts the
+  /// server start as a resume. [resumedStartedAtMs] keeps the original
+  /// start so elapsed time and the 4 h cap cover the whole trip.
   Future<bool> startTrip({
     required int lineId,
     required String lineLabel,
     required Future<bool> Function() showConsent,
     required Future<void> Function() showPermissions,
     Duration firstFixTimeout = const Duration(seconds: 60),
+    bool resume = false,
+    int? resumedStartedAtMs,
     void Function(
       SharePhase phase,
       SharePhaseStatus status, {
@@ -542,6 +613,10 @@ class TripController extends ChangeNotifier {
     _failReason = null;
     _lastErrorCode = null;
     _cancelled = false;
+    if (!resume) {
+      // A fresh trip owns the intent slot: drop any interrupted record.
+      await _clearIntent();
+    }
     _sendTimer?.cancel();
     _sendTimer = null;
     _pendingFix = null;
@@ -553,7 +628,8 @@ class TripController extends ChangeNotifier {
     _lastFix = null;
     _lastSentFix = null;
     _intervalS = null;
-    _revivedOnce = false;
+    _reviveAttempts = 0;
+    _reviveNotBeforeMs = 0;
     _reviving = false;
     _webHidden = false;
     _webHiddenSinceMs = null;
@@ -578,7 +654,7 @@ class TripController extends ChangeNotifier {
     final ConsentResult consent = await ensureConsent(
       currentVersion: _deps.consentVersion,
       store: _deps.consentStore,
-      showSheet: showConsent,
+      showSheet: resume ? () async => false : showConsent,
       postConsents: () async {
         final Result<String> reg = await _deps.api.ensureRegistered();
         if (reg is Err<String>) {
@@ -620,7 +696,24 @@ class TripController extends ChangeNotifier {
     _set(tripReduce(_state, TripEvent.consentAccepted));
 
     phase(SharePhase.permission, SharePhaseStatus.active);
-    await showPermissions();
+    if (!resume) {
+      await showPermissions();
+      if (aborted()) {
+        phase(
+          SharePhase.permission,
+          SharePhaseStatus.failed,
+          errorCode: 'cancel',
+        );
+        _failReason = StartFailure.declined;
+        _set(tripReduce(_state, TripEvent.permissionsDenied));
+        return false;
+      }
+    }
+    // Resume checks without prompting: a background process restart must
+    // never open an OS dialog. A fresh start asks for the grant.
+    final LocationPermissionState perm = resume
+        ? await _deps.gateway.check()
+        : await _deps.gateway.request();
     if (aborted()) {
       phase(
         SharePhase.permission,
@@ -631,7 +724,6 @@ class TripController extends ChangeNotifier {
       _set(tripReduce(_state, TripEvent.permissionsDenied));
       return false;
     }
-    final LocationPermissionState perm = await _deps.gateway.request();
     if (perm != LocationPermissionState.granted) {
       phase(
         SharePhase.permission,
@@ -801,6 +893,7 @@ class TripController extends ChangeNotifier {
         accuracyM: first.accuracyM,
         batteryPct: first.batteryPct,
         charging: first.charging,
+        resume: resume,
       );
       if (started is Err<TripInstruction> &&
           started.failure is ServerFailure &&
@@ -818,6 +911,7 @@ class TripController extends ChangeNotifier {
             accuracyM: first.accuracyM,
             batteryPct: first.batteryPct,
             charging: first.charging,
+            resume: resume,
           );
         }
       }
@@ -857,9 +951,13 @@ class TripController extends ChangeNotifier {
       return false;
     }
     phase(SharePhase.start, SharePhaseStatus.done);
-    _startedAtMs = _deps.clock.nowMs();
+    final int nowMs = _deps.clock.nowMs();
+    _startedAtMs = resume ? (resumedStartedAtMs ?? nowMs) : nowMs;
     _supervisor?.begin(_startedAtMs!);
     _set(tripReduce(_state, TripEvent.startConfirmed));
+    // Persist before returning so a restart shortly after the start still
+    // sees the trip; the write is best effort and never fails the start.
+    await _persistIntent(nowMs: nowMs, lastAliveAtMs: nowMs, force: true);
     final int firstIntervalS = (started as Ok<TripInstruction>).value.intervalS;
     _intervalS = firstIntervalS;
     // Startup handshake: the foreground service must still be attached
@@ -886,6 +984,25 @@ class TripController extends ChangeNotifier {
     _lastSentFix = first;
     _runLoop(token, stream, firstIntervalS);
     return true;
+  }
+
+  /// Resumes the interrupted trip in [intent] without prompting. The
+  /// caller decides whether the intent is still valid with
+  /// `canResumeTrip`; this method only re-establishes the server record
+  /// and the local sharing loop. [firstFixTimeout] bounds the GPS wait.
+  Future<bool> resumeTrip(
+    TripIntent intent, {
+    Duration firstFixTimeout = const Duration(seconds: 15),
+  }) {
+    return startTrip(
+      lineId: intent.lineId,
+      lineLabel: intent.lineLabel,
+      resumedStartedAtMs: intent.startedAtMs,
+      resume: true,
+      showConsent: () async => false,
+      showPermissions: () async {},
+      firstFixTimeout: firstFixTimeout,
+    );
   }
 
   void _runLoop(String token, Stream<TripFix> stream, int firstIntervalS) {
@@ -1181,15 +1298,25 @@ class TripController extends ChangeNotifier {
         unawaited(_finish(token, TripEndKind.automatic, 'timeout'));
         return;
       }
-      if (end == 'gone' && !_revivedOnce) {
+      if (end == 'gone') {
+        final int now = _deps.clock.nowMs();
+        final int? startedAtMs = _startedAtMs;
+        if (startedAtMs != null && now - startedAtMs >= tripMaxMs) {
+          // The revive would create a trip that is already past the cap.
+          unawaited(_finish(token, TripEndKind.automatic, 'max'));
+          return;
+        }
+        if (now < _reviveNotBeforeMs) {
+          // Backoff after a transient revive failure: stay active and
+          // offline instead of ending a recoverable trip.
+          return;
+        }
         final int? line = _lineId;
         final TripFix? fix = _lastFix;
         if (line != null && fix != null && tripInProgress(_state)) {
           // Our own late trip-end or a server restart can delete a live
-          // trip's record, and the next ping 404s. Re-create it once
-          // instead of dropping a healthy trip; anything else ends the
-          // trip exactly like the original outcome.
-          _revivedOnce = true;
+          // trip's record, and the next ping 404s. Re-create it instead
+          // of dropping a healthy trip; transient failures back off.
           _reviving = true;
           unawaited(_revive(token, line, fix, end));
           return;
@@ -1205,6 +1332,16 @@ class TripController extends ChangeNotifier {
     _intervalS = outcome.intervalS;
     final int intervalMs = outcome.intervalS * 1000;
     final int now = _deps.clock.nowMs();
+    // A successful outcome re-arms the revive attempt budget: a later
+    // `gone` starts a fresh sequence instead of a long backoff.
+    _reviveAttempts = 0;
+    _reviveNotBeforeMs = 0;
+    unawaited(
+      _persistIntent(
+        nowMs: _deps.clock.nowMs(),
+        lastAliveAtMs: _deps.clock.nowMs(),
+      ),
+    );
     // The outcome runs while the ping is still in flight, so a pending fix
     // cannot be sent here; the timer armed at lastSendStart + interval
     // handles a slow response. Advance the slot only when overdue so the
@@ -1232,11 +1369,13 @@ class TripController extends ChangeNotifier {
     _trySendDue();
   }
 
-  /// Re-creates the server trip after a spurious `gone`, at most once per
-  /// trip. The ping loop keeps running meanwhile, so sharing never visibly
-  /// stops on a won race. Any failure ends the trip like the outcome that
-  /// triggered the revive. If the user ended the trip while the revive
-  /// was in flight, the orphan record is cleaned up instead of adopted.
+  /// Re-creates the server trip after a spurious `gone`. The ping loop
+  /// keeps running meanwhile, so sharing never visibly stops on a won
+  /// race. Transient failures keep the trip active, set offline, and retry
+  /// after a 5/10/20/40/60 s backoff; definitive failures end the trip
+  /// like the outcome that triggered the revive. If the user ended the
+  /// trip while the revive was in flight, the orphan record is cleaned up
+  /// instead of adopted.
   Future<void> _revive(
     String token,
     int lineId,
@@ -1264,6 +1403,8 @@ class TripController extends ChangeNotifier {
       if (res is Ok<TripInstruction>) {
         // New generation: pings sent while the record was gone return
         // stale 404s that must not touch the revived trip.
+        _reviveAttempts = 0;
+        _reviveNotBeforeMs = 0;
         _tripGen++;
         final TripInstruction inst = res.value;
         _onOutcome(
@@ -1273,17 +1414,62 @@ class TripController extends ChangeNotifier {
         return;
       }
       final AppFailure failure = (res as Err<TripInstruction>).failure;
+      if (_isTransientReviveFailure(failure)) {
+        _onReviveTransientFailure();
+        return;
+      }
       if (failure is ServerFailure && failure.code == 'consent') {
         await _deps.consentStore.clearPosted();
       }
       await _finish(token, _kindFor(end), end);
     } catch (_) {
-      if (!_disposed) {
-        await _finish(token, _kindFor(end), end);
+      if (_disposed) {
+        return;
       }
+      // A thrown transport error is transient while the trip is live.
+      if (!tripInProgress(_state)) {
+        await _finish(token, TripEndKind.user, null);
+        return;
+      }
+      _onReviveTransientFailure();
     } finally {
       _reviving = false;
     }
+  }
+
+  /// True when a failed revive may succeed on a later attempt. Rate,
+  /// quota, capacity, and maintenance limits are server-side throttles,
+  /// not a dead record, so they never end a healthy trip.
+  bool _isTransientReviveFailure(AppFailure failure) {
+    if (failure is NetworkFailure ||
+        failure is StorageFailure ||
+        failure is LocationFailure) {
+      return true;
+    }
+    if (failure is ServerFailure) {
+      switch (failure.code) {
+        case 'rate':
+        case 'quota':
+        case 'capacity':
+        case 'maint':
+          return true;
+      }
+    }
+    return false;
+  }
+
+  /// Keeps the trip alive after a transient revive failure: bump the
+  /// attempt budget, back off 5/10/20/40/60 s, show offline, and let the
+  /// send timer drive the next attempt. The persisted intent remains.
+  void _onReviveTransientFailure() {
+    _reviveAttempts += 1;
+    const List<int> stepsS = <int>[5, 10, 20, 40, 60];
+    final int stepS = stepsS[(_reviveAttempts - 1).clamp(0, stepsS.length - 1)];
+    _reviveNotBeforeMs = _deps.clock.nowMs() + stepS * 1000;
+    if (!isOffline) {
+      _set(tripReduce(_state, TripEvent.wentOffline));
+    }
+    _armSendTimer();
   }
 
   TripEndKind _kindFor(String end) {
@@ -1384,11 +1570,13 @@ class TripController extends ChangeNotifier {
   }
 
   /// Ends the trip because the location service cannot keep sharing.
-  /// With a token the server record is closed; without one the local
-  /// resources are stopped and the same end card is shown.
+  /// With a token the server record is closed but the intent survives: a
+  /// service failure is recoverable, so a restart may offer resume.
+  /// Without a token the local resources are stopped and the same end
+  /// card is shown, also keeping the intent.
   Future<void> _endForService(String? token) async {
     if (token != null) {
-      await _finish(token, TripEndKind.automatic, 'service');
+      await _finish(token, TripEndKind.automatic, 'service', keepIntent: true);
       return;
     }
     await _stopLocal();
@@ -1443,8 +1631,10 @@ class TripController extends ChangeNotifier {
     await endTrip();
   }
 
-  /// Ends the trip now: stops the service, then best-effort server end.
+  /// Ends the trip now: clears the intent, stops the service, then
+  /// best-effort server end.
   Future<void> endTrip() async {
+    await _clearIntent();
     final String? token = await _token();
     _set(tripReduce(_state, TripEvent.tapEnd));
     await _stopLocal();
@@ -1459,7 +1649,15 @@ class TripController extends ChangeNotifier {
     _set(tripReduce(_state, TripEvent.endConfirmed));
   }
 
-  Future<void> _finish(String token, TripEndKind kind, String? detail) async {
+  Future<void> _finish(
+    String token,
+    TripEndKind kind,
+    String? detail, {
+    bool keepIntent = false,
+  }) async {
+    if (!keepIntent) {
+      await _clearIntent();
+    }
     await _stopLocal();
     try {
       await _deps.api.endTrip(token).timeout(const Duration(seconds: 5));

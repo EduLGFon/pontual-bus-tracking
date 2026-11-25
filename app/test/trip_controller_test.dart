@@ -10,6 +10,8 @@ import 'package:http/testing.dart';
 import 'package:pontual/core/time/clock.dart';
 import 'package:pontual/data/api/bus_api.dart';
 import 'package:pontual/data/prefs/consent_store.dart';
+import 'package:pontual/domain/trip/auto_end.dart';
+import 'package:pontual/domain/trip/trip_intent.dart';
 import 'package:pontual/domain/trip/trip_state.dart';
 import 'package:pontual/features/trip/location_service.dart';
 import 'package:pontual/features/trip/permission_sheet.dart';
@@ -69,6 +71,74 @@ class _DeniedGateway implements PermissionGateway {
 
   @override
   Future<void> openSettings() async {}
+}
+
+/// Gateway that counts prompts so resume tests prove it never asks.
+class _CountingGateway extends rig.MutableGateway {
+  /// Non-prompting checks.
+  int checks = 0;
+
+  /// OS prompt requests.
+  int requests = 0;
+
+  @override
+  Future<LocationPermissionState> check() async {
+    checks += 1;
+    return permission;
+  }
+
+  @override
+  Future<LocationPermissionState> request() async {
+    requests += 1;
+    return permission;
+  }
+}
+
+/// Mock client whose trip start succeeds and whose pings answer with
+/// [pingStatus]/[pingBody].
+MockClient pingingClient({
+  int pingStatus = 200,
+  String pingBody = '{"r":"L","n":20}',
+}) {
+  return MockClient((http.Request req) async {
+    final String path = req.url.path;
+    if (path == '/v1/devices') {
+      return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+    }
+    if (path == '/v1/consents') {
+      return http.Response('{"ok":true}', 200);
+    }
+    if (path == '/v1/trip') {
+      if (req.method == 'DELETE') {
+        return http.Response('', 204);
+      }
+      return http.Response('{"r":"W","n":20}', 201);
+    }
+    if (path == '/v1/trip/ping') {
+      return http.Response(pingBody, pingStatus);
+    }
+    return http.Response('{}', 404);
+  });
+}
+
+/// Waits for an observable condition, yielding between attempts.
+Future<void> settleUntil(bool Function() done) async {
+  for (int i = 0; i < 100 && !done(); i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+/// Flushes pending microtasks and zero-delay callbacks.
+Future<void> flushMicrotasks() async {
+  for (int i = 0; i < 20; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+/// Records consent version 2 locally so resume starts need no sheet.
+Future<void> acceptConsentVersion2() async {
+  await const ConsentStore().write(2);
+  await const ConsentStore().markPosted(2);
 }
 
 Position pos(
@@ -180,6 +250,7 @@ TripController controller(
         nowMs: () => 100000,
       ),
       clock: FakeClock(100000),
+      tripIntents: rig.FakeTripIntents(),
     ),
   );
   if (feed) {
@@ -391,6 +462,7 @@ void main() {
             nowMs: () => clock.nowMs(),
           ),
           clock: clock,
+          tripIntents: rig.FakeTripIntents(),
         ),
       );
       bool? started;
@@ -477,6 +549,7 @@ void main() {
             nowMs: () => clock.nowMs(),
           ),
           clock: clock,
+          tripIntents: rig.FakeTripIntents(),
         ),
       );
       bool? started;
@@ -595,6 +668,7 @@ void main() {
           nowMs: () => 100000,
         ),
         clock: FakeClock(100000),
+        tripIntents: rig.FakeTripIntents(),
         gnssReader: () => quality.stream,
       ),
     );
@@ -676,6 +750,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     bool? started;
@@ -822,6 +897,7 @@ void main() {
           nowMs: () => 100000,
         ),
         clock: FakeClock(100000),
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     final bool started = await c.startTrip(
@@ -848,6 +924,9 @@ void main() {
     expect(r.controller.state, isA<TripIdle>());
     expect(r.controller.endKind, TripEndKind.automatic);
     expect(r.controller.endDetail, 'service');
+    // A service failure is recoverable: the persisted intent survives so
+    // a restart can offer resume.
+    expect(r.intents.current, isNotNull);
     r.controller.dispose();
     await r.positions.close();
   });
@@ -1132,6 +1211,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     Future<void> flush() async {
@@ -1230,6 +1310,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     Future<void> flush() async {
@@ -1318,6 +1399,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     Future<void> flush() async {
@@ -1415,6 +1497,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     Future<bool> begin() async {
@@ -1513,6 +1596,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
     Future<void> flush() async {
@@ -1554,13 +1638,10 @@ void main() {
     await positions.close();
   });
 
-  test('a persistent gone ends the trip after one revive', () async {
+  test('a persistent gone keeps reviving the trip', () async {
     final FakeClock clock = FakeClock(100000);
-    // ignore: close_sinks - closed at the end of the test.
-    final StreamController<Position> positions =
-        StreamController<Position>.broadcast();
     int starts = 0;
-    String? token;
+    String? lastStartBody;
     final MockClient client = MockClient((http.Request req) async {
       final String path = req.url.path;
       if (path == '/v1/devices') {
@@ -1574,6 +1655,7 @@ void main() {
           return http.Response('', 204);
         }
         starts += 1;
+        lastStartBody = req.body;
         return http.Response('{"r":"W","n":20}', 201);
       }
       if (path == '/v1/trip/ping') {
@@ -1581,62 +1663,23 @@ void main() {
       }
       return http.Response('{}', 404);
     });
-    final TripController c = TripController(
-      TripDeps(
-        api: BusApi(
-          client: client,
-          baseUrl: () => 'http://127.0.0.1:8080',
-          readToken: () async => token,
-          writeToken: (String t) async => token = t,
-        ),
-        gateway: FakeGateway(),
-        consentStore: const ConsentStore(),
-        consentVersion: 2,
-        locations: () => LocationService(
-          positionStream: (_) => positions.stream,
-          batteryLevel: () async => 80,
-          charging: () async => false,
-          nowMs: () => clock.nowMs(),
-        ),
-        clock: clock,
-      ),
-    );
-
-    bool? started;
-    unawaited(
-      c
-          .startTrip(
-            lineId: 7,
-            lineLabel: '7',
-            showConsent: () async => true,
-            showPermissions: () async {},
-          )
-          .then((bool v) => started = v),
-    );
-    for (int i = 0; i < 100 && started == null; i++) {
-      positions.add(pos(-18.72, -39.85, timestampMs: clock.nowMs()));
-      await Future<void>.microtask(() {});
+    final rig.Rig r = rig.rig(client, clock: clock);
+    await rig.start(r);
+    expect(starts, 1);
+    // Every `gone` revives after the previous success reset the budget;
+    // a one-shot rule would have ended the trip on the second 404.
+    for (int cycle = 0; cycle < 3; cycle++) {
+      clock.advance(20000);
+      r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+      await settleUntil(() => starts == 2 + cycle);
+      expect(r.controller.state, isA<TripActive>());
+      expect(r.controller.endKind, isNull);
     }
-    expect(started, isTrue);
-    // First 404 revives (second start); the next one ends the trip, and
-    // no third start ever fires: the revive never loops.
-    clock.advance(20000);
-    positions.add(pos(-18.72, -39.85, timestampMs: clock.nowMs()));
-    for (int i = 0; i < 100 && starts < 2; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    expect(starts, 2);
-    expect(c.state, isA<TripActive>());
-    clock.advance(20000);
-    positions.add(pos(-18.72, -39.85, timestampMs: clock.nowMs()));
-    for (int i = 0; i < 100 && c.endKind == null; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
-    expect(starts, 2);
-    expect(c.state, isA<TripIdle>());
-    expect(c.endKind, TripEndKind.server);
-    c.dispose();
-    await positions.close();
+    expect(starts, 4);
+    expect(lastStartBody, contains('"resume":true'));
+    expect(r.intents.current, isNotNull);
+    r.controller.dispose();
+    await r.positions.close();
   });
 
   test('cancel during the create POST ends the orphan record', () async {
@@ -1687,6 +1730,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
 
@@ -1765,6 +1809,7 @@ void main() {
           nowMs: () => clock.nowMs(),
         ),
         clock: clock,
+        tripIntents: rig.FakeTripIntents(),
       ),
     );
 
@@ -2022,6 +2067,346 @@ void main() {
       await r.positions.close();
     },
   );
+
+  test('start persists the trip intent', () async {
+    final FakeClock clock = FakeClock(100000);
+    final rig.Rig r = rig.rig(rig.happy(), clock: clock);
+    await rig.start(r);
+    final TripIntent? stored = r.intents.current;
+    expect(stored, isNotNull);
+    expect(stored!.lineId, 7);
+    expect(stored.lineLabel, '7');
+    expect(stored.startedAtMs, 100000);
+    expect(stored.lastAliveAtMs, 100000);
+    expect(r.intents.writes, 1);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('an intent write failure never fails the trip', () async {
+    final rig.Rig r = rig.rig(
+      rig.happy(),
+      tripIntents: rig.FakeTripIntents(throwOnWrite: true),
+    );
+    await rig.start(r);
+    expect(r.intents.writes, 1);
+    expect(r.intents.current, isNull);
+    expect(r.controller.state, isA<TripActive>());
+    await r.controller.endTrip();
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('successful pings refresh lastAlive at most every 30 s', () async {
+    final FakeClock clock = FakeClock(100000);
+    int pings = 0;
+    final MockClient client = MockClient((http.Request req) async {
+      final String path = req.url.path;
+      if (path == '/v1/devices') {
+        return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+      }
+      if (path == '/v1/consents') {
+        return http.Response('{"ok":true}', 200);
+      }
+      if (path == '/v1/trip') {
+        if (req.method == 'DELETE') {
+          return http.Response('', 204);
+        }
+        return http.Response('{"r":"W","n":20}', 201);
+      }
+      if (path == '/v1/trip/ping') {
+        pings += 1;
+        return http.Response('{"r":"L","n":20}', 200);
+      }
+      return http.Response('{}', 404);
+    });
+    final rig.Rig r = rig.rig(client, clock: clock);
+    await rig.start(r);
+    expect(r.intents.current?.lastAliveAtMs, 100000);
+    // The first success lands inside the 30 s throttle: memory only.
+    clock.advance(20000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => pings == 1);
+    await flushMicrotasks();
+    expect(r.intents.current?.lastAliveAtMs, 100000);
+    // The second success is past the throttle: the record is refreshed
+    // while the original start time stays untouched.
+    clock.advance(30000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => pings == 2);
+    await settleUntil(() => r.intents.current?.lastAliveAtMs == 150000);
+    expect(r.intents.current?.lastAliveAtMs, 150000);
+    expect(r.intents.current?.startedAtMs, 100000);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('endTrip clears the stored intent', () async {
+    final rig.Rig r = rig.rig(rig.happy());
+    await rig.start(r);
+    expect(r.intents.current, isNotNull);
+    await r.controller.endTrip();
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('an automatic end clears the stored intent', () async {
+    final FakeClock clock = FakeClock(100000);
+    final rig.Rig r = rig.rig(
+      pingingClient(pingBody: '{"r":"W","n":20,"e":"idle"}'),
+      clock: clock,
+    );
+    await rig.start(r);
+    expect(r.intents.current, isNotNull);
+    clock.advance(20000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => r.controller.endKind != null);
+    expect(r.controller.endKind, TripEndKind.automatic);
+    expect(r.controller.endDetail, 'idle');
+    await settleUntil(() => r.intents.current == null);
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('a server end clears the stored intent', () async {
+    final FakeClock clock = FakeClock(100000);
+    final rig.Rig r = rig.rig(
+      pingingClient(pingStatus: 401, pingBody: '{"e":"auth"}'),
+      clock: clock,
+    );
+    await rig.start(r);
+    expect(r.intents.current, isNotNull);
+    clock.advance(20000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => r.controller.endKind != null);
+    expect(r.controller.endKind, TripEndKind.server);
+    await settleUntil(() => r.intents.current == null);
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('a transient revive failure keeps the trip and backs off', () async {
+    final FakeClock clock = FakeClock(100000);
+    int starts = 0;
+    int pings = 0;
+    bool reviveFails = true;
+    final MockClient client = MockClient((http.Request req) async {
+      final String path = req.url.path;
+      if (path == '/v1/devices') {
+        return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+      }
+      if (path == '/v1/consents') {
+        return http.Response('{"ok":true}', 200);
+      }
+      if (path == '/v1/trip') {
+        if (req.method == 'DELETE') {
+          return http.Response('', 204);
+        }
+        starts += 1;
+        if (starts > 1 && reviveFails) {
+          // A server-side capacity throttle, not a dead record.
+          return http.Response('{"e":"capacity"}', 503);
+        }
+        return http.Response('{"r":"W","n":20}', 201);
+      }
+      if (path == '/v1/trip/ping') {
+        pings += 1;
+        return http.Response('{"e":"gone"}', 404);
+      }
+      return http.Response('{}', 404);
+    });
+    final rig.Rig r = rig.rig(client, clock: clock);
+    await rig.start(r);
+    expect(starts, 1);
+    clock.advance(20000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => starts == 2);
+    await settleUntil(() => r.controller.isOffline);
+    // The failed revive did not end the trip or drop the intent.
+    expect(r.controller.state, isA<TripActive>());
+    expect(r.controller.endKind, isNull);
+    expect(r.intents.current, isNotNull);
+    // Inside the 5 s backoff a new `gone` changes nothing.
+    clock.advance(1000);
+    expect(r.controller.forcePingNow(), isTrue);
+    await settleUntil(() => pings == 2);
+    await flushMicrotasks();
+    expect(starts, 2);
+    expect(r.controller.state, isA<TripActive>());
+    expect(r.controller.endKind, isNull);
+    // Past the backoff the next revive succeeds and sharing continues.
+    reviveFails = false;
+    clock.advance(5000);
+    expect(r.controller.forcePingNow(), isTrue);
+    await settleUntil(() => starts == 3);
+    expect(r.controller.state, isA<TripActive>());
+    expect(r.controller.endKind, isNull);
+    expect(r.controller.isOffline, isFalse);
+    expect(r.intents.current, isNotNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('a gone past the 4 h cap ends as max without reviving', () async {
+    final FakeClock clock = FakeClock(100000);
+    final rig.Rig r = rig.rig(
+      pingingClient(pingStatus: 404, pingBody: '{"e":"gone"}'),
+      clock: clock,
+    );
+    await rig.start(r);
+    clock.advance(tripMaxMs + 1000);
+    r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+    await settleUntil(() => r.controller.endKind != null);
+    expect(r.controller.state, isA<TripIdle>());
+    expect(r.controller.endKind, TripEndKind.automatic);
+    expect(r.controller.endDetail, 'max');
+    await settleUntil(() => r.intents.current == null);
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('resumeTrip restarts without prompting and keeps the start', () async {
+    final FakeClock clock = FakeClock(500000);
+    final _CountingGateway gateway = _CountingGateway();
+    int starts = 0;
+    String? lastStartBody;
+    final MockClient client = MockClient((http.Request req) async {
+      final String path = req.url.path;
+      if (path == '/v1/devices') {
+        return http.Response('{"token":"bm1_t","exp":1,"id":"d"}', 201);
+      }
+      if (path == '/v1/consents') {
+        return http.Response('{"ok":true}', 200);
+      }
+      if (path == '/v1/trip') {
+        if (req.method == 'DELETE') {
+          return http.Response('', 204);
+        }
+        starts += 1;
+        lastStartBody = req.body;
+        return http.Response('{"r":"W","n":20}', 201);
+      }
+      if (path == '/v1/trip/ping') {
+        return http.Response('{"r":"L","n":20}', 200);
+      }
+      return http.Response('{}', 404);
+    });
+    await acceptConsentVersion2();
+    final rig.Rig r = rig.rig(client, clock: clock, gateway: gateway);
+    const TripIntent intent = TripIntent(
+      lineId: 9,
+      lineLabel: 'Linha 9',
+      startedAtMs: 400000,
+      lastAliveAtMs: 450000,
+    );
+    bool? resumed;
+    unawaited(r.controller.resumeTrip(intent).then((bool v) => resumed = v));
+    for (int i = 0; i < 100 && resumed == null; i++) {
+      r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+      await Future<void>.microtask(() {});
+    }
+    expect(resumed, isTrue);
+    expect(gateway.checks, 1);
+    expect(gateway.requests, 0);
+    expect(starts, 1);
+    expect(lastStartBody, contains('"resume":true'));
+    expect(lastStartBody, contains('"line":9'));
+    expect(r.controller.startedAtMs, 400000);
+    expect(r.intents.current?.startedAtMs, 400000);
+    expect(r.intents.current?.lastAliveAtMs, 500000);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('a resume start skips the consent and permission sheets', () async {
+    final FakeClock clock = FakeClock(500000);
+    final _CountingGateway gateway = _CountingGateway();
+    await acceptConsentVersion2();
+    final rig.Rig r = rig.rig(rig.happy(), clock: clock, gateway: gateway);
+    bool? started;
+    unawaited(
+      r.controller
+          .startTrip(
+            lineId: 9,
+            lineLabel: '9',
+            resumedStartedAtMs: 400000,
+            resume: true,
+            showConsent: () async => fail('resume must not show consent'),
+            showPermissions: () async =>
+                fail('resume must not prompt permission'),
+          )
+          .then((bool v) => started = v),
+    );
+    for (int i = 0; i < 100 && started == null; i++) {
+      r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+      await Future<void>.microtask(() {});
+    }
+    expect(started, isTrue);
+    expect(gateway.checks, 1);
+    expect(gateway.requests, 0);
+    expect(r.controller.startedAtMs, 400000);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('resume permission denial fails without prompting', () async {
+    final FakeClock clock = FakeClock(500000);
+    final _CountingGateway gateway = _CountingGateway()
+      ..permission = LocationPermissionState.denied;
+    await acceptConsentVersion2();
+    final rig.Rig r = rig.rig(rig.happy(), clock: clock, gateway: gateway);
+    final bool started = await r.controller.resumeTrip(
+      const TripIntent(
+        lineId: 9,
+        lineLabel: '9',
+        startedAtMs: 400000,
+        lastAliveAtMs: 450000,
+      ),
+      firstFixTimeout: const Duration(milliseconds: 50),
+    );
+    expect(started, isFalse);
+    expect(r.controller.failReason, StartFailure.permission);
+    expect(r.controller.state, isA<TripIdle>());
+    expect(gateway.checks, 1);
+    expect(gateway.requests, 0);
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
+
+  test('resume near the 4 h cap ends as max', () async {
+    final FakeClock clock = FakeClock(20000000);
+    await acceptConsentVersion2();
+    final rig.Rig r = rig.rig(rig.happy(), clock: clock);
+    final int startedAtMs = clock.nowMs() - tripMaxMs + 10000;
+    final TripIntent intent = TripIntent(
+      lineId: 7,
+      lineLabel: '7',
+      startedAtMs: startedAtMs,
+      lastAliveAtMs: clock.nowMs() - 1000,
+    );
+    bool? resumed;
+    unawaited(r.controller.resumeTrip(intent).then((bool v) => resumed = v));
+    for (int i = 0; i < 100 && resumed == null; i++) {
+      r.positions.add(rig.pos(8, timestampMs: clock.nowMs()));
+      await Future<void>.microtask(() {});
+    }
+    expect(resumed, isTrue);
+    expect(r.controller.startedAtMs, startedAtMs);
+    clock.advance(11000);
+    await r.controller.checkAutoEndForTest();
+    expect(r.controller.state, isA<TripIdle>());
+    expect(r.controller.endKind, TripEndKind.automatic);
+    expect(r.controller.endDetail, 'max');
+    await settleUntil(() => r.intents.current == null);
+    expect(r.intents.current, isNull);
+    r.controller.dispose();
+    await r.positions.close();
+  });
 
   testWidgets('end cards carry each reason', (WidgetTester tester) async {
     Future<void> pumpCard(TripEndKind kind, String? detail) {
