@@ -1926,6 +1926,28 @@ class UiStrings {
   /// Label above live predicted arrivals.
   static const String stopPredictionLabel = 'Previsão';
 
+  /// Label above the typical passage time from aggregate history.
+  static const String stopHistoryLabel = 'Histórico';
+
+  /// Typical passage time today, for example "Costuma passar às 07:32".
+  static String stopHistoryToday(String hhmm) => 'Costuma passar às $hhmm';
+
+  /// Typical passage time tomorrow, for example
+  /// "Costuma passar amanhã às 06:10".
+  static String stopHistoryTomorrow(String hhmm) =>
+      'Costuma passar amanhã às $hhmm';
+
+  /// History section when this line has no aggregate history at this stop.
+  static const String stopNoHistory = 'Sem histórico ainda';
+
+  /// Wall-clock arrival today from a learned live ETA, for example
+  /// "Hoje, no ritmo atual: 12:04".
+  static String stopArrivesAtPace(String hhmm) => 'Hoje, no ritmo atual: $hhmm';
+
+  /// Wall-clock arrival today from the distance fallback estimate, for
+  /// example "Hoje, estimativa: 12:15".
+  static String stopArrivesEstimated(String hhmm) => 'Hoje, estimativa: $hhmm';
+
   /// Live prediction fetch failure.
   static const String stopFetchFailed = 'Não foi possível atualizar';
 

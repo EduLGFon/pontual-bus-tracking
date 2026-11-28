@@ -1,6 +1,6 @@
 // Modal sheet listing every line serving a tapped stop, with fixed
-// timetable departures and live predicted arrivals. Opened from the line
-// map. See docs/ui/UI_SPEC.md 7.5.
+// timetable departures, typical historical passage times, and live
+// predicted arrivals. Opened from the line map. See docs/ui/UI_SPEC.md 7.5.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -113,6 +113,7 @@ class _StopSheetState extends ConsumerState<StopSheet> {
                 _LineRow(
                   line: byId[r.lineId],
                   lineId: r.lineId,
+                  direction: r.direction,
                   now: now,
                   arrivals: arrivals,
                   arrivalsLoading: arrivalsAsync.isLoading && arrivals == null,
@@ -140,10 +141,19 @@ bool _isSelectablePrediction(StopArrivalItem item) {
   return true;
 }
 
+/// `HH:MM` from a Sao Mateus minute-of-day value in the history field.
+/// Only called with `StopArrivalHistory.isValid` entries.
+String _stopClock(int minuteOfDay) {
+  final String hh = (minuteOfDay ~/ 60).toString().padLeft(2, '0');
+  final String mm = (minuteOfDay % 60).toString().padLeft(2, '0');
+  return '$hh:$mm';
+}
+
 class _LineRow extends StatelessWidget {
   const _LineRow({
     required this.line,
     required this.lineId,
+    required this.direction,
     required this.now,
     required this.arrivals,
     required this.arrivalsLoading,
@@ -152,6 +162,7 @@ class _LineRow extends StatelessWidget {
 
   final StaticLine? line;
   final int lineId;
+  final int direction;
   final DateTime now;
   final StopArrivals? arrivals;
   final bool arrivalsLoading;
@@ -183,6 +194,34 @@ class _LineRow extends StatelessWidget {
       }
     }
 
+    // The server already reduced the histogram to the next typical
+    // passage; keep the first usable entry in its order and never show
+    // invalid or other-direction times.
+    StopArrivalHistory? history;
+    if (arrivals != null) {
+      for (final StopArrivalHistory h in arrivals!.history) {
+        if (!h.isValid || h.lineId != lineId || h.direction != direction) {
+          continue;
+        }
+        history = h;
+        break;
+      }
+    }
+
+    // Today's clock arrival for a live prediction: the learned pace and
+    // the distance fallback are honest estimates, other methods are not.
+    String? predictionClock;
+    if (predicted != null) {
+      final String hhmm = formatClock(
+        now.add(Duration(seconds: predicted.etaS)),
+      );
+      if (predicted.method == 'learned') {
+        predictionClock = UiStrings.stopArrivesAtPace(hhmm);
+      } else if (predicted.method == 'fallback_distance') {
+        predictionClock = UiStrings.stopArrivesEstimated(hhmm);
+      }
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: Space.x2),
       child: Row(
@@ -207,6 +246,23 @@ class _LineRow extends StatelessWidget {
                 else
                   for (final ArrivalVM a in fixed)
                     Text(formatClock(a.at), style: context.text.clock),
+                if (arrivals != null) ...<Widget>[
+                  const SizedBox(height: Space.x1),
+                  Text(UiStrings.stopHistoryLabel, style: context.text.caption),
+                  if (history != null)
+                    Text(
+                      history.dayOffset == 1
+                          ? UiStrings.stopHistoryTomorrow(
+                              _stopClock(history.minuteOfDay),
+                            )
+                          : UiStrings.stopHistoryToday(
+                              _stopClock(history.minuteOfDay),
+                            ),
+                      style: context.text.body,
+                    )
+                  else
+                    Text(UiStrings.stopNoHistory, style: context.text.body),
+                ],
                 const SizedBox(height: Space.x1),
                 Text(
                   UiStrings.stopPredictionLabel,
@@ -222,13 +278,16 @@ class _LineRow extends StatelessWidget {
                   )
                 else if (predicted == null)
                   Text(UiStrings.stopNoPrediction, style: context.text.body)
-                else
+                else ...<Widget>[
                   Text(
                     predicted.etaS <= 60
                         ? UiStrings.stopNow
                         : UiStrings.myStopEta((predicted.etaS / 60).ceil()),
                     style: context.text.body,
                   ),
+                  if (predictionClock != null)
+                    Text(predictionClock, style: context.text.caption),
+                ],
               ],
             ),
           ),

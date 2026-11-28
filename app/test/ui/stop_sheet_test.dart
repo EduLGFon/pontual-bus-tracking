@@ -1,5 +1,6 @@
-// Widget tests for the global stop sheet: fixed terminal departures and
-// honest live prediction states. Hermetic: every provider is overridden.
+// Widget tests for the global stop sheet: fixed terminal departures,
+// typical historical passage times, and honest live prediction states.
+// Hermetic: every provider is overridden.
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
@@ -259,6 +260,136 @@ void main() {
 
     expect(find.text(UiStrings.stopNow), findsNothing);
     expect(find.text('~4 min'), findsOneWidget);
+  });
+
+  testWidgets('a typical passage time and a learned pace clock appear', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        arrivals: const StopArrivals(
+          stopId: 'stop-1',
+          nowS: 1730000000,
+          items: <StopArrivalItem>[
+            StopArrivalItem(
+              lineId: 8,
+              code: 'eight',
+              vehicleId: 12,
+              etaS: 240,
+              confidence: 'high',
+              sampleCount: 10,
+              method: 'learned',
+            ),
+          ],
+          history: <StopArrivalHistory>[
+            StopArrivalHistory(
+              lineId: 8,
+              code: 'eight',
+              direction: 0,
+              minuteOfDay: 452,
+              dayOffset: 0,
+              sampleCount: 9,
+              confidence: 'medium',
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text(UiStrings.stopHistoryLabel), findsNWidgets(2));
+    expect(find.text('Costuma passar às 07:32'), findsOneWidget);
+    // Line 7 has no history at all: honest empty, never an invented time.
+    expect(find.text(UiStrings.stopNoHistory), findsOneWidget);
+    // The learned live ETA keeps its relative minutes and gains a clock.
+    expect(find.text('~4 min'), findsOneWidget);
+    expect(find.text('Hoje, no ritmo atual: 12:04'), findsOneWidget);
+  });
+
+  testWidgets('tomorrow passage and distance fallback use honest wording', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        arrivals: const StopArrivals(
+          stopId: 'stop-1',
+          nowS: 1730000000,
+          items: <StopArrivalItem>[
+            StopArrivalItem(
+              lineId: 7,
+              code: 'seven',
+              vehicleId: 5,
+              etaS: 900,
+              confidence: 'low',
+              sampleCount: 0,
+              method: 'fallback_distance',
+            ),
+          ],
+          history: <StopArrivalHistory>[
+            StopArrivalHistory(
+              lineId: 7,
+              code: 'seven',
+              direction: 0,
+              minuteOfDay: 370,
+              dayOffset: 1,
+              sampleCount: 2,
+              confidence: 'low',
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.text('Costuma passar amanhã às 06:10'), findsOneWidget);
+    expect(find.text('Hoje, estimativa: 12:15'), findsOneWidget);
+    expect(find.text('~15 min'), findsOneWidget);
+    // Line 8 has no history entry.
+    expect(find.text(UiStrings.stopNoHistory), findsOneWidget);
+  });
+
+  testWidgets('invalid or other-direction history is never shown', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(
+      _app(
+        arrivals: const StopArrivals(
+          stopId: 'stop-1',
+          nowS: 1730000000,
+          items: <StopArrivalItem>[],
+          history: <StopArrivalHistory>[
+            // The sheet rows carry direction 0; a 1 must not match.
+            StopArrivalHistory(
+              lineId: 7,
+              code: 'seven',
+              direction: 1,
+              minuteOfDay: 500,
+              dayOffset: 0,
+              sampleCount: 4,
+              confidence: 'medium',
+            ),
+            // No minute: invalid, never rendered as a guessed time.
+            StopArrivalHistory(
+              lineId: 8,
+              code: 'eight',
+              direction: 0,
+              minuteOfDay: -1,
+              dayOffset: 0,
+              sampleCount: 0,
+              confidence: '',
+            ),
+          ],
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(find.textContaining('Costuma passar'), findsNothing);
+    expect(find.text(UiStrings.stopNoHistory), findsNWidgets(2));
+    expect(find.text(UiStrings.stopNoPrediction), findsNWidgets(2));
   });
 
   testWidgets('a failed arrivals request shows the honest failure state', (
