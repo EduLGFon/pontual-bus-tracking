@@ -1,6 +1,8 @@
 // TimeRail: timetable layout with an hour label column and wrapping minute
 // chips. Past minutes are dimmed by colour alpha, never by the Opacity
-// widget. The next departure is highlighted with the primary fill.
+// widget. The next departure is highlighted with the primary fill. The rail
+// never scrolls on its own: it is a Column of naturally sized hour rows so
+// the parent scroll view owns every drag and every row stays reachable.
 // See docs/ui/UI_SPEC.md 7.6.
 import 'package:material_ui/material_ui.dart';
 import 'package:pontual/ui/design/components/pressable.dart';
@@ -53,53 +55,113 @@ class TimeRail extends StatelessWidget {
   final ValueChanged<String>? onSelect;
 
   /// Optional external scroll controller, for auto-scrolling to the next
-  /// departure.
+  /// departure. Deprecated and ignored: the rail no longer scrolls on its
+  /// own, the parent scroll view owns every drag. Kept so existing callers
+  /// keep compiling while units migrate.
+  @Deprecated('TimeRail no longer scrolls; remove the controller.')
   final ScrollController? scrollController;
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return ListView.builder(
-      controller: scrollController,
-      itemCount: hours.length,
-      itemExtent: 56,
-      itemBuilder: (BuildContext context, int index) {
-        final TimeRailHour row = hours[index];
-        final bool isNext = row.hour == nextHour;
-        return Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: <Widget>[
-            SizedBox(
-              width: Space.x8,
-              child: Text(
-                row.hour,
-                style: context.text.title.copyWith(
-                  fontSize: 18,
-                  color: isNext ? colors.ink : colors.inkSubtle,
+    // A plain column: no ListView, no itemExtent, no fixed height. Rows
+    // with several chips wrap onto extra lines instead of clipping, and
+    // drags always reach the parent scrollable (the line sheet or the
+    // tab list). Shrinks to its content so an embedding Column or ListView
+    // never needs an explicit height.
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (int index = 0; index < hours.length; index++)
+          Padding(
+            padding: EdgeInsets.only(
+              bottom: index == hours.length - 1 ? 0 : Space.x2,
+            ),
+            child: _HourRow(
+              row: hours[index],
+              isNext: hours[index].hour == nextHour,
+              nextMinute: nextMinute,
+              nowMinutes: nowMinutes,
+              onTap: onSelect,
+              colors: colors,
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// One naturally sized hour row of the rail.
+class _HourRow extends StatelessWidget {
+  /// Creates the row.
+  const _HourRow({
+    required this.row,
+    required this.isNext,
+    required this.nextMinute,
+    required this.nowMinutes,
+    required this.onTap,
+    required this.colors,
+  });
+
+  /// Hour data of the row.
+  final TimeRailHour row;
+
+  /// Whether this hour holds the next departure.
+  final bool isNext;
+
+  /// Minute of the next departure.
+  final String? nextMinute;
+
+  /// Minutes since midnight, used to dim past chips.
+  final int? nowMinutes;
+
+  /// Called when a minute chip is tapped.
+  final ValueChanged<String>? onTap;
+
+  /// Token set.
+  final PontualColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    // Natural height: the Wrap grows onto extra lines on narrow screens
+    // instead of clipping at a fixed extent. The hour label stays pinned
+    // to the first chip line.
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        SizedBox(
+          width: Space.x8,
+          child: Padding(
+            padding: const EdgeInsets.only(top: Space.x2),
+            child: Text(
+              row.hour,
+              style: context.text.title.copyWith(
+                fontSize: 18,
+                color: isNext ? colors.ink : colors.inkSubtle,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: Space.x3),
+        Expanded(
+          child: Wrap(
+            spacing: Space.x2,
+            runSpacing: Space.x2,
+            children: <Widget>[
+              for (final String minute in row.minutes)
+                _MinuteChip(
+                  minute: minute,
+                  hour: row.hour,
+                  nowMinutes: nowMinutes,
+                  highlight: isNext && minute == nextMinute,
+                  onTap: onTap,
+                  colors: colors,
                 ),
-              ),
-            ),
-            const SizedBox(width: Space.x3),
-            Expanded(
-              child: Wrap(
-                spacing: Space.x2,
-                runSpacing: Space.x2,
-                children: <Widget>[
-                  for (final String minute in row.minutes)
-                    _MinuteChip(
-                      minute: minute,
-                      hour: row.hour,
-                      nowMinutes: nowMinutes,
-                      highlight: isNext && minute == nextMinute,
-                      onTap: onSelect,
-                      colors: colors,
-                    ),
-                ],
-              ),
-            ),
-          ],
-        );
-      },
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

@@ -8,7 +8,10 @@ import 'package:pontual/ui/models/arrival_vm.dart';
 import 'package:pontual/ui/models/certainty.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
 
-/// Height of one hour row of the timetable rail, in dp.
+/// Former fixed height of one hour row of the timetable rail, in dp.
+/// Deprecated: the rail now sizes each hour row naturally so wrapped chip
+/// lines are never clipped. Kept so existing references keep compiling.
+@Deprecated('TimeRail rows size naturally; do not use a fixed height.')
 const double railRowDp = 56;
 
 /// Day types shown by the selector, in order.
