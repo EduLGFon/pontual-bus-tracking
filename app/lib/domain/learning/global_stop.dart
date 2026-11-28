@@ -182,6 +182,74 @@ class StopArrivalItem {
   }
 }
 
+/// Typical passage time of one line at a stop, from the server's
+/// aggregate minute histogram. No device, trip, or position data: just a
+/// wall-clock minute of day in Sao Mateus and how often it happened.
+class StopArrivalHistory {
+  /// Creates a history entry.
+  const StopArrivalHistory({
+    required this.lineId,
+    required this.code,
+    required this.direction,
+    required this.minuteOfDay,
+    required this.dayOffset,
+    required this.sampleCount,
+    required this.confidence,
+  });
+
+  /// Stable line id.
+  final int lineId;
+
+  /// Line code.
+  final String code;
+
+  /// Travel direction (0 or 1).
+  final int direction;
+
+  /// Minutes since midnight, Sao Mateus wall clock; -1 when absent.
+  final int minuteOfDay;
+
+  /// 0 today, 1 tomorrow; -1 when absent or out of range.
+  final int dayOffset;
+
+  /// Passages behind this time.
+  final int sampleCount;
+
+  /// Confidence label.
+  final String confidence;
+
+  /// True when the entry carries a real clock time. Surfaces must skip
+  /// invalid entries: a malformed time is never rendered as a guess.
+  bool get isValid =>
+      minuteOfDay >= 0 &&
+      minuteOfDay < 1440 &&
+      (dayOffset == 0 || dayOffset == 1);
+
+  /// Parses defensively. A missing or bad `min`/`day` is kept as -1 so no
+  /// time can be invented downstream.
+  factory StopArrivalHistory.fromJson(Map<String, dynamic> json) {
+    final Object? lineRaw = json['line'] ?? json['l'] ?? json['lineId'];
+    final Object? dirRaw = json['dir'] ?? json['d'] ?? json['direction'];
+    final Object? minRaw = json['min'] ?? json['minute'];
+    final Object? dayRaw = json['day'] ?? json['dayOffset'];
+    final Object? countRaw =
+        json['n'] ?? json['samples'] ?? json['sampleCount'];
+    final Object? confRaw = json['conf'] ?? json['confidence'];
+    final Object? codeRaw = json['code'];
+    return StopArrivalHistory(
+      lineId: _intOf(lineRaw),
+      code: codeRaw is String ? codeRaw : (codeRaw?.toString() ?? ''),
+      direction: _intOf(dirRaw),
+      minuteOfDay: minRaw is num ? minRaw.toInt() : -1,
+      dayOffset: dayRaw is num && (dayRaw == 0 || dayRaw == 1)
+          ? dayRaw.toInt()
+          : -1,
+      sampleCount: _intOf(countRaw),
+      confidence: confRaw is String ? confRaw : (confRaw?.toString() ?? ''),
+    );
+  }
+}
+
 /// Predicted arrivals for a stop.
 class StopArrivals {
   /// Creates stop arrivals.
@@ -189,6 +257,7 @@ class StopArrivals {
     required this.stopId,
     required this.nowS,
     required this.items,
+    this.history = const <StopArrivalHistory>[],
   });
 
   /// Opaque stop id.
@@ -199,6 +268,9 @@ class StopArrivals {
 
   /// Arrival items.
   final List<StopArrivalItem> items;
+
+  /// Typical historical passage times (additive server field).
+  final List<StopArrivalHistory> history;
 
   /// Parses defensively.
   factory StopArrivals.fromJson(Map<String, dynamic> json) {
@@ -213,12 +285,24 @@ class StopArrivals {
         }
       }
     }
+    final List<dynamic> rawHist = _listOf(json['hist']);
+    final List<StopArrivalHistory> history = <StopArrivalHistory>[];
+    for (final dynamic e in rawHist) {
+      if (e is Map) {
+        try {
+          history.add(StopArrivalHistory.fromJson(e.cast<String, dynamic>()));
+        } on Object {
+          // Skip malformed entries.
+        }
+      }
+    }
     final Object? nowRaw = json['now'] ?? json['nowS'] ?? json['now_s'];
     final Object? idRaw = json['id'] ?? json['stopId'];
     return StopArrivals(
       stopId: idRaw is String ? idRaw : (idRaw?.toString() ?? ''),
       nowS: _intOf(nowRaw),
       items: List<StopArrivalItem>.unmodifiable(items),
+      history: List<StopArrivalHistory>.unmodifiable(history),
     );
   }
 }
