@@ -62,22 +62,34 @@ class MapModeNotifier extends Notifier<MapMode> {
 
   MapModeStore get _store => _injectedStore ?? ref.read(mapModeStoreProvider);
 
+  bool _explicit = false;
+
+  late final Future<void> _readyFuture;
+
+  /// Completes once the persisted value has been hydrated (or failed).
+  Future<void> get ready => _readyFuture;
+
   @override
   MapMode build() {
-    unawaited(_load());
+    _readyFuture = _load();
+    unawaited(_readyFuture);
     return MapMode.flat;
   }
 
   Future<void> _load() async {
     try {
-      state = await _store.read();
+      final MapMode loaded = await _store.read();
+      if (!_explicit) {
+        state = loaded;
+      }
     } on Object {
       // Default stays flat when prefs are unavailable.
     }
   }
 
-  /// Sets the mode and persists it.
+  /// Sets the mode and persists it. Wins over a late hydrate.
   Future<void> set(MapMode mode) async {
+    _explicit = true;
     state = mode;
     await _store.write(mode);
   }

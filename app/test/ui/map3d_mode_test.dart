@@ -24,14 +24,23 @@ void main() {
     });
     final ProviderContainer container = ProviderContainer();
     addTearDown(container.dispose);
-    for (int i = 0; i < 5; i++) {
-      await Future<void>.delayed(Duration.zero);
-    }
+    await container.read(mapModeProvider.notifier).ready;
     expect(container.read(mapModeProvider), MapMode.threeD);
 
     await container.read(mapModeProvider.notifier).set(MapMode.flat);
     final SharedPreferences prefs = await SharedPreferences.getInstance();
     expect(prefs.getString(mapModeKey), MapMode.flat.name);
+    expect(container.read(mapModeProvider), MapMode.flat);
+  });
+
+  test('set during hydration is not overwritten by a stored value', () async {
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      mapModeKey: MapMode.threeD.name,
+    });
+    final ProviderContainer container = ProviderContainer();
+    addTearDown(container.dispose);
+    await container.read(mapModeProvider.notifier).set(MapMode.flat);
+    await container.read(mapModeProvider.notifier).ready;
     expect(container.read(mapModeProvider), MapMode.flat);
   });
 
