@@ -18,7 +18,7 @@ Format: Keep a Changelog. Current app version: `0.3.1`.
 - Timetable: `TimeRail` is now a non-scrolling `Column` of naturally sized rows; minute chips size to content; next-hour auto-reveal once per day/origin via `GlobalKey` + `Scrollable.ensureVisible(alignment: 0.33, 200 ms easeOutCubic)`, with a reduced-motion jump; works in the tab list and the line-sheet parent list. See D144.
 - Map stops: stop dots grow to 14 dp with a 22 dp ring; map-level nearest-stop tap within 24 dp at zoom 15+, so 50 m neighbours open their own sheet; the green personal stop resolves to the merged `GlobalStop` and opens the same sheet. See D145.
 - Docs: synced ARCHITECTURE.md 6.5, README.md, docs/data-learning.md, docs/ui/UI_SPEC.md, docs/ui/stops.md and CHANGELOG.md with D143-D145. See D146.
-
+- Mapa: modo 3D opcional na tela da linha, com o mapa 2D atual como padrao. Inclina a 45 graus no zoom de rua, rotulos e pontos de referencia mais ricos, dados e fontes hospedados no proprio servidor. Sem contas ou anuncios. Veja D147-D153.
 ## [Unreleased] - 0.3.1
 
 - Stops: global shared learned stops on every line map, merged across lines and directions within 50 m (`GET /v1/stops`). Stop dots stay 10 dp and become tappable only at map max zoom 17 (`mapMaxZoom`); below that zoom they stay visible but non-tappable because 48 dp hit boxes overlap. The sheet lists each serving line with fixed terminal departures and live predicted arrivals (`GET /v1/stops/{id}/arrivals`), hiding `passed` and the 0-second fallback. No new personal data or coordinates sent. See D124, docs/ui/stops.md.

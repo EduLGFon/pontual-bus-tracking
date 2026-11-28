@@ -1,0 +1,46 @@
+name: Web size gate
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-size:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with:
+          flutter-version: 3.50.1
+          channel: stable
+          cache: true
+      - name: Build web
+        working-directory: app
+        run: |
+          flutter pub get
+          flutter build web --release --no-web-resources-cdn
+      - name: Check initial-load size
+        working-directory: app/build/web
+        run: |
+          set -euo pipefail
+          total=0
+          for f in main.dart.js index.html flutter_bootstrap.js flutter.js; do
+            if [ ! -f "$f" ]; then
+              echo "missing $f" >&2
+              exit 1
+            fi
+            sz=$(gzip -c "$f" | wc -c)
+            echo "$f: $sz bytes (gzip)"
+            total=$((total + sz))
+          done
+          budget=3145728
+          echo "initial-load proxy total: $total bytes (gzip); budget: $budget bytes (3 MiB)"
+          if [ "$total" -gt "$budget" ]; then
+            echo "FAIL: $total exceeds budget $budget" >&2
+            exit 1
+          fi
