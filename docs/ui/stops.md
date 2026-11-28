@@ -16,11 +16,16 @@ exact passage time at that stop.
 - Every line map, including timetable-only lines, draws all globally known
   stops from `allStopsProvider` (`GET /v1/stops`), not only the current
   line's learned stops.
-- The visual dot stays 10 dp. Only at map max zoom 17 (`mapMaxZoom`) does
-  the marker get a 48 dp tappable target and button semantics. Below zoom 17
-  the dots remain visible but are not tappable because 48 dp hit boxes
-  overlap for stops 50 m apart.
+- The visual dot is 14 dp with a 22 dp ring. At zoom 15+ a map-level
+  nearest-stop tap resolves within 24 dp (48 dp target), so 50 m neighbours
+  open their own sheet instead of a shared box; each dot keeps a
+  semantics-only button. Below that zoom the dots remain visible but are not
+  tappable because 48 dp hit boxes overlap for stops 50 m apart.
 - All stops are still drawn. There is no silent cap and no partial list.
+- The green personal stop marker resolves its learned member stop id to the
+  merged global stop (`matchPersonalStop`: exact member id first, on-device
+  80 m fallback) and opens the same stop sheet; it stays decorative when no
+  global stop matches. No coordinates are sent.
 - At that zoom, tapping a stop opens a modal stop sheet. Reports keep their own
   path: a coarse ~150 m area, never a stop picker (D83).
 
@@ -48,6 +53,15 @@ Live block:
   retries.
 - A small inline progress indicator while the first arrivals request is
   loading.
+
+Historical block (from the additive `hist` field):
+- Label `Historico`. Shows `Costuma passar as HH:MM` for today's next
+  cluster, or `Costuma passar amanha as HH:MM` when today has no later
+  cluster and tomorrow's first cluster is used.
+- Each learned live ETA also shows a today clock: `Hoje, no ritmo atual:
+  HH:MM` for `learned` estimates and `Hoje, estimativa: HH:MM` for
+  `fallback_distance`.
+- Relative minutes and `Agora` (real estimate at <= 60 s) are unchanged.
 
 Other states:
 
@@ -93,12 +107,15 @@ No test result is claimed by this document.
 
 - Fixed times are terminal departures, not exact stop passage. A bus can
   reach the stop later than the terminal departure time.
+- Historical passages need at least 2 samples per cluster; today and tomorrow
+  are weekday-specific; fixed terminal departures are not stop passage times.
+  Today and tomorrow passage histograms are read in one query; there is no
+  separate cache.
 - A live prediction is an estimate, not a tracked countdown. It depends on
   live vehicle coverage and learned route geometry; `fallback_distance` is a
   straight-line estimate with low confidence.
 - The global stop list can be large. Stops stay visible at city zoom but are
-  only tappable at map max zoom 17 (`mapMaxZoom`); 48 dp hit boxes overlap at
-  lower zoom.
+  tappable at zoom 15+ by nearest stop within 24 dp (48 dp target); below that zoom the dots stay visible but non-tappable.
 - The merged stop id is the smallest member stop id. It is stable while
   membership is unchanged but can change when stops merge or split.
 - With learning disabled both endpoints return 404. The bundle has no line

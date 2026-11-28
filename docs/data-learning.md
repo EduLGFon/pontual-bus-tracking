@@ -15,7 +15,8 @@ Pontual serves live positions from rider pings plus static timetables and
 hand-recorded route polylines. This subsystem lets crowd-sourced trips teach:
 driven way-path per line/direction as a polyline with a sample-trip count;
 stops actually served with cumulative dwell distributions by 15-minute bucket
-and day of week; ETA prediction from current pace plus historic segment and
+and day of week; weekday-specific historical stop passage minutes for stop-sheet
+predictions; ETA prediction from current pace plus historic segment and
 stop data.
 
 Deliberately light: no ML framework, no per-fix DB writes, no raw track
@@ -24,8 +25,9 @@ storage, no new runtime beyond the existing Deno API process.
 Goals: learn a centerline polyline per line/direction with sample-trip count;
 detect stops from repeated low-speed dwells, cluster into stable points with
 stable id + ordinal; store cumulative dwell/segment travel histograms by
-15-min bucket + day of week plus derived p50/p90 and count; produce ETA
-predictions; keep the privacy contract (no raw fixes, device/trip ids, client
+15-min bucket + day of week plus derived p50/p90 and count; store aggregate
+stop passage minutes by weekday and minute of day; produce ETA predictions;
+keep the privacy contract (no raw fixes, device/trip ids, client
 timestamps, aggregate-only centroids, consent + opt-out).
 
 Non-goals: turn-by-turn/point-to-point routing (ARCHITECTURE.md 1.2); per-vehicle or
@@ -162,6 +164,13 @@ exit, or restart.
   flag, ordinal.
 - `learning_dwell_bins` / `learning_travel_bins`: cumulative histograms keyed by
   stop or segment, 15-min bucket, day of week, 5-s duration bin.
+- `learning_passage_bins`: aggregate-only stop passage minutes (`line_id`,
+  `direction`, `stop_id` FK `learned_stops` on delete cascade, `day_of_week`
+  0..6, `minute_of_day` 0..1439, `sample_count`), PK
+  (`stop_id`, `day_of_week`, `minute_of_day`). One row per deduplicated dwell
+  visit at the Sao Paulo wall-clock start minute; no device/trip/vehicle id,
+  raw timestamp or coordinates. Feeds the additive `hist` field of
+  `GET /v1/stops/:id/arrivals`.
 - `stop_dwell_stats` / `segment_stats`: derived p50/p90 and sample counts,
   recomputed from all retained bins for affected keys.
 - `learned_routes`: versioned published polylines with `sample_trips` and median
@@ -260,7 +269,20 @@ by destination arrival timestamp, not trip start. Upsert `learning_travel_bins`
 for (line, direction, from, to, hour, day, bin) with `sample_count + 1`, then
 recompute `segment_stats` from all retained bins like dwell stats.
 
-### 5.5 ETA prediction
+### 5.5 Stop passage minutes (historical)
+
+Each deduplicated dwell visit contributes one passage at the Sao Paulo
+wall-clock start minute of the dwell: upsert `learning_passage_bins` for
+`(stop, day_of_week, minute_of_day)` with `sample_count + 1`. Passages are
+clustered at read time with an 8-minute anchored window, sample-weighted
+mean, and at least 2 samples per cluster; confidence is `low` for 2 samples,
+`medium` for 3-4 and `high` for 5 or more. `nextTypicalPassage` returns
+today's next cluster after now, otherwise tomorrow's first cluster from
+tomorrow's own weekday histogram. Fixed terminal departures are not stop passage
+times. The read needs at least 2 samples per cluster; today and tomorrow are
+weekday-specific.
+
+### 5.6 ETA prediction
 
 For vehicle + target downstream stop S:
 1. Snap vehicle to active polyline (or static route); compute progress p (0..1)
@@ -292,7 +314,7 @@ For vehicle + target downstream stop S:
 
 Predictions computed on demand in predictor.ts, never stored.
 
-### 5.6 Serving and update cadence
+### 5.7 Serving and update cadence
 
 - Route publication: after every contributing trip, in async queue. No trip-count
   trigger or weekly recompute.
@@ -310,6 +332,7 @@ Migrations: `0003_learning.sql` creates `learned_routes`, `learned_stops`,
 `segment_stats`, `stop_dwell_stats`, old `learning_watermarks`.
 `0004` adds retention indexes. `0006_learning_accumulators.sql` adds DB-backed
 accumulators and removes obsolete eligibility/watermark tables.
+`0007_learning_passages.sql` adds aggregate-only `learning_passage_bins`.
 
 Tables (0006):
 - `learning_route_cells(line_id, direction, cell_key, lat, lng, trips,
@@ -323,6 +346,11 @@ Tables (0006):
 - `learning_travel_bins(line_id, direction, from_stop FK cascade, to_stop FK
   cascade, hour_bucket, day_of_week, bin_s, sample_count)` PK (...).
 - `learning_watermarks` dropped; `devices.learning_trips` dropped.
+
+Tables (0007):
+- `learning_passage_bins(line_id, direction, stop_id FK learned_stops on delete
+  cascade, day_of_week 0..6, minute_of_day 0..1439, sample_count)` PK
+  (stop_id, day_of_week, minute_of_day). `pontual_app` DML grants.
 
 `pontual_app` gets select/insert/update/delete on every new table. Down
 migration restores old shells.
@@ -416,6 +444,14 @@ Predicted arrivals at one merged global stop. Public, IP 120/min,
   `passed` and the 0-second `fallback` sentinel; a real estimate at <= 60 s
   may read "Agora".
 - `conf` is `high`, `medium` or `low`; `n` is the sample count.
+- The response also carries an additive `hist` array:
+  `[{ "line", "code", "dir", "min", "day", "n", "conf" }]`, where `min` is
+  Sao Paulo wall-clock minutes since midnight and `day` is 0 today / 1
+  tomorrow. `hist` is weekday-specific, needs at least 2 samples per cluster,
+  and is empty when no cluster qualifies. Fixed terminal departures are not
+  stop passage times. Existing `items` and 404 behavior are unchanged.
+- Today and tomorrow passage histograms are read in one query; there is no
+  separate cache.
 
 ### 7.7 Client data flow
 
@@ -429,7 +465,7 @@ stop ids sent; viewer position stays on device.
 `allStopsProvider` loads `GET /v1/stops` for every line map. A non-empty
 network stop list is kept for the app lifetime; a static fallback after a 404
 or failure is not kept and is retried on a later line-screen mount. Tapping a
-stop at map max zoom 17 (`mapMaxZoom`) opens the stop sheet
+stop at zoom 15+ opens the stop sheet
 (`app/lib/ui/features/line/stop_sheet.dart`); below that zoom the dots stay
 visible but non-tappable because 48 dp hit boxes overlap. The sheet reads
 `stopArrivalsProvider` for that opaque id on open and at most every 15 s
@@ -508,7 +544,8 @@ wins (ARCHITECTURE.md 7).
   publications, retirements, oversized routes, chain-too-small, no-flap
   suppressions. No coordinates, ids, or per-line counts.
 - `no_location_at_rest` test scans every migration and rejects location-like
-  columns outside `learned_stops` and `learning_route_cells`.
+  columns outside `learned_stops`, `learning_route_cells` and
+  `learning_passage_bins` (aggregate tables only).
 - Synthetic/test traffic excluded via optional `synthetic` flag. Flag not
   persisted and has no security effect; a real rider could use it to skip one
   trip's contribution (equivalent to per-trip opt-out).
@@ -517,7 +554,8 @@ wins (ARCHITECTURE.md 7).
 
 - Aggregates cumulative. Stop with no pass for 90 days marked inactive;
   inactive stop deleted when last pass older than 180 days. `learning_dwell_bins`,
-  `learning_travel_bins`, `stop_dwell_stats`, `segment_stats` cascade with stop.
+  `learning_travel_bins`, `learning_passage_bins`, `stop_dwell_stats`,
+  `segment_stats` cascade with stop.
 - `learned_routes`: retired rows deleted after 30 days; active rows stay until
   replaced.
 - `learning_route_cells` / `learning_route_edges`: kept while line+direction exist
@@ -555,7 +593,8 @@ Unit (Deno, pure functions, no DB):
   directions stay separate, gap handling, simplification, size budget.
 - `learning_test.ts`: fake SQL exercising first-trip publication, cumulative
   bins, single dwell + segment, two samples in one bucket, per-event midnight
-  bucketing, short trips surviving trim, stop ordinals, synthetic-trip exclusion.
+  bucketing, short trips surviving trim, stop ordinals, synthetic-trip exclusion,
+  passage-bin upsert and clustering.
 - `trip_schema_test.ts`: optional `synthetic` field accepted as boolean,
   rejected otherwise.
 - `learning_eligibility_test.ts`: every consenting non-opted-out trip accepted;
@@ -566,8 +605,8 @@ Unit (Deno, pure functions, no DB):
 - `config_test.ts`, `metrics_test.ts`: removed env/config + counter behavior.
 
 Integration (vs PostgreSQL 18.6, existing security suite):
-- Migrations 0001-0006 apply cleanly; 0006 down rolls back and reapplies.
-- Full server suite passes with `TEST_DATABASE_URL`: 136 passed, 0 failed.
+- Migrations 0001-0007 apply cleanly.
+- Full server suite passes with `TEST_DATABASE_URL`: 208 passed, 0 failed.
 - Flush writes only aggregate rows; no raw fix columns.
 - Consent, opt-out, synthetic paths do not write aggregates.
 - A row with one sample is served; no withholding gate.

@@ -14,6 +14,10 @@ Format: Keep a Changelog. Current app version: `0.3.1`.
 - Diagnostics: hardened server writes and purge logging plus app local persistence and upload error paths; persisted clears now drop pending records. No new personal data. See D137, D140.
 - Reports: reporter counts and corroboration now shown on reports. See D138.
 - Verification: server full suite 191 passed, 0 failed (PostgreSQL 18.6, migrations 0001-0006); Flutter VM full suite 714 passed, 1 skipped, 0 failed (Flutter 3.50.0); targeted Chrome tests for diagnostics/report/vehicle/trust/alerts 56 passed; full Chrome suite is not green: 49 failures, including 5 `map_reliability` camera failures that reproduce on base 7434f20; the remaining failures are outside the changed surfaces and were not individually bisected. No deploy, push or production change.
+- Stops: stop sheet now shows a weekday-specific historical passage list (`Historico`: `Costuma passar as HH:MM` / `Costuma passar amanha as HH:MM`) and today clocks (`Hoje, no ritmo atual: HH:MM` for learned, `Hoje, estimativa: HH:MM` for fallback) via the additive `hist` field of `GET /v1/stops/{id}/arrivals`. See D143.
+- Timetable: `TimeRail` is now a non-scrolling `Column` of naturally sized rows; minute chips size to content; next-hour auto-reveal once per day/origin via `GlobalKey` + `Scrollable.ensureVisible(alignment: 0.33, 200 ms easeOutCubic)`, with a reduced-motion jump; works in the tab list and the line-sheet parent list. See D144.
+- Map stops: stop dots grow to 14 dp with a 22 dp ring; map-level nearest-stop tap within 24 dp at zoom 15+, so 50 m neighbours open their own sheet; the green personal stop resolves to the merged `GlobalStop` and opens the same sheet. See D145.
+- Docs: synced ARCHITECTURE.md 6.5, README.md, docs/data-learning.md, docs/ui/UI_SPEC.md, docs/ui/stops.md and CHANGELOG.md with D143-D145. See D146.
 
 ## [Unreleased] - 0.3.1
 
