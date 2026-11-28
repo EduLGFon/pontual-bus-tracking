@@ -8,21 +8,32 @@ import { tokenHash } from "../security/token.ts";
 import { RateLimiter } from "../security/rateLimit.ts";
 import { readJsonBody } from "./body.ts";
 import { DiagnosticsBody, parseJson } from "./schemas.ts";
+import { Log } from "../observability/log.ts";
 
 type Vars = {
   Variables: { requestId: string; deviceId: string; clientIp: string };
 };
 
 export function buildDiagnosticsRoutes(
-  deps: { sql: Sql; runtime: () => Promise<RuntimeConfig> },
+  deps: {
+    sql: Sql;
+    runtime: () => Promise<RuntimeConfig>;
+    insertDiagnostic?: typeof insertDiagnostic;
+  },
 ): Hono<Vars> {
   const sql = deps.sql;
+  const insert = deps.insertDiagnostic ?? insertDiagnostic;
   const app = new Hono<Vars>();
   const perDevice = new RateLimiter(5, 3600 * 1000);
   const perIp = new RateLimiter(20, 3600 * 1000);
   const global = new RateLimiter(2000, 3600 * 1000);
 
   app.post("/v1/diagnostics", async (c) => {
+    const rt = await deps.runtime();
+    if (!rt.serviceEnabled) {
+      c.header("Retry-After", "30");
+      return c.json({ e: "maint" }, 503);
+    }
     const now = Date.now();
     const ip = c.get("clientIp");
     if (!global.hit("global", now)) {
@@ -56,8 +67,10 @@ export function buildDiagnosticsRoutes(
     if (parsed === null) return c.json({ e: "bad_request" }, 400);
     if (!parsed.optIn) return c.json({ e: "opt_out" }, 403);
     try {
-      await insertDiagnostic(sql, deviceId, parsed);
+      await insert(sql, deviceId, parsed);
     } catch {
+      // PRIVACY: correlate the failure without logging the bundle or records.
+      Log.error("diagnostics insert failed", { requestId: c.get("requestId") });
       return c.json({ e: "internal" }, 500);
     }
     return c.body(null, 204);

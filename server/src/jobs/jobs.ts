@@ -65,6 +65,34 @@ export async function runPurgeDiagnostics(
   return await purgeOldDiagnostics(sql, cutoff);
 }
 
+async function runScheduledPurges(sql: Sql): Promise<void> {
+  let devices = 0;
+  let diagnostics = 0;
+  try {
+    devices = await runPurge(sql, new Date());
+    diagnostics = await runPurgeDiagnostics(sql, new Date());
+    await runPurgeLearning(sql, new Date());
+  } catch {
+    console.log(
+      JSON.stringify({
+        level: "error",
+        msg: "purge failed",
+        devices,
+        diagnostics,
+      }),
+    );
+    return;
+  }
+  console.log(
+    JSON.stringify({
+      level: "info",
+      msg: "purge completed",
+      devices,
+      diagnostics,
+    }),
+  );
+}
+
 /**
  * Retention cleanup for learning aggregates (F6). Histograms are cumulative
  * and carry no per-trip timestamps, so retention follows the stop lifecycle:
@@ -137,25 +165,9 @@ export function startJobs(deps: JobsDeps): Jobs {
   const purgeDelay = Math.max(0, deps.purgeAtMs(nowMs) - nowMs);
   timers.push(
     setTimeout(async () => {
-      try {
-        await runPurge(deps.sql, new Date());
-        await runPurgeDiagnostics(deps.sql, new Date());
-        await runPurgeLearning(deps.sql, new Date());
-      } catch {
-        console.log(
-          JSON.stringify({ level: "error", msg: "purge failed" }),
-        );
-      }
+      await runScheduledPurges(deps.sql);
       timers.push(setInterval(async () => {
-        try {
-          await runPurge(deps.sql, new Date());
-          await runPurgeDiagnostics(deps.sql, new Date());
-          await runPurgeLearning(deps.sql, new Date());
-        } catch {
-          console.log(
-            JSON.stringify({ level: "error", msg: "purge failed" }),
-          );
-        }
+        await runScheduledPurges(deps.sql);
       }, 86400 * 1000));
     }, purgeDelay),
   );
