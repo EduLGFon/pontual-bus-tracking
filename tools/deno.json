@@ -10,6 +10,7 @@
     "map-verify": "deno run --allow-read=./map,../data/routes,../build,. --allow-run=pmtiles --allow-env=PMTILES_BIN map/main.ts verify",
     "map-test": "deno test --allow-read=../data/routes,./map map/main_test.ts",
     "map-glyphs-test": "deno test --allow-read=./map/glyphs_test.ts,../app/web/maps/fonts,../app/assets/map map/glyphs_test.ts",
+    "map-buildings": "deno run --allow-read=/tmp --allow-write=/tmp map/buildings/filter_buildings.ts",
     "route": "deno run --allow-read=../data --allow-write=../data/routes route/main.ts",
     "fmt": "deno fmt --check",
     "lint": "deno lint"
