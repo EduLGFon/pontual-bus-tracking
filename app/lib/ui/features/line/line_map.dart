@@ -14,6 +14,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:pontual/core/geo/geo.dart' as geo;
 import 'package:pontual/domain/learning/global_stop.dart';
 import 'package:pontual/features/map/tile_source.dart';
+import 'package:pontual/features/map3d/map_camera_controls.dart';
 import 'package:pontual/ui/design/components/live_pulse.dart';
 import 'package:pontual/ui/design/components/route_direction_layer.dart';
 import 'package:pontual/ui/design/components/vehicle_marker.dart';
@@ -184,7 +185,7 @@ class LineMap extends StatefulWidget {
 }
 
 /// State of the line map. Exposes the camera commands the screen needs.
-class LineMapState extends State<LineMap> {
+class LineMapState extends State<LineMap> implements MapCameraControls {
   final MapController _map = MapController();
 
   /// Exposed for tests: the camera controller backing this map.
@@ -377,6 +378,7 @@ class LineMapState extends State<LineMap> {
   /// Centres the camera on the viewer at neighbourhood zoom. Falls back to
   /// the city centre at city zoom when the viewer position is unknown.
   /// Called by the recenter control only, never automatically.
+  @override
   void centerOnViewer() {
     final LatLng? viewer = widget.viewerPosition;
     if (viewer != null) {
@@ -390,6 +392,7 @@ class LineMapState extends State<LineMap> {
   /// viewer position the camera centre is the reference instead. With no
   /// live vehicles it falls back to the city centre, like every other
   /// focus without a better position. Called by the bus button only.
+  @override
   void centerOnClosestBus() {
     if (widget.vehicles.isEmpty) {
       _map.move(mapBounds.center, cityZoom);
@@ -421,6 +424,7 @@ class LineMapState extends State<LineMap> {
   /// Centres the camera on the rider's personal stop at street zoom. No-op
   /// when no stop is chosen yet. Called by the personal card only, never
   /// automatically.
+  @override
   void centerOnMyStop() {
     final LatLng? stop = widget.personalStop;
     if (stop != null) {
@@ -433,6 +437,7 @@ class LineMapState extends State<LineMap> {
   /// never when the sheet moves: expanding the line details must not move
   /// the camera. [padding] reserves the space covered by the sheet or the
   /// side panel.
+  @override
   void fitToContent({EdgeInsets padding = EdgeInsets.zero}) {
     _lastFitPadding = padding;
     final List<LatLng> points = widget.vehicles

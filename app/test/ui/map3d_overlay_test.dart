@@ -54,4 +54,32 @@ void main() {
     expect(map3dStopTapEnabled(14.9), isFalse);
     expect(map3dStopTapEnabled(15.0), isTrue);
   });
+
+  test('late vehicle refit decision', () {
+    expect(
+      shouldLateVehicleRefit(
+        didInitialFit: true,
+        initialFitHadVehicles: false,
+        panned: false,
+        hasActiveMap: true,
+        hasVehicles: true,
+      ),
+      isTrue,
+    );
+    expect(
+      shouldLateVehicleRefit(
+        didInitialFit: true,
+        initialFitHadVehicles: true,
+        panned: false,
+        hasActiveMap: true,
+        hasVehicles: true,
+      ),
+      isFalse,
+    );
+  });
+
+  test('initial fit requires active map', () {
+    expect(canInitialFit(hasActiveMap: false), isFalse);
+    expect(canInitialFit(hasActiveMap: true), isTrue);
+  });
 }

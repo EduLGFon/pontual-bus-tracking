@@ -1,6 +1,7 @@
 // ignore_for_file: public_member_api_docs
 
 // Pure helpers for the 3D overlay parity (testable without a platform view).
+
 import 'package:pontual/ui/features/line/line_map.dart'
     show stopTapMinZoom, stopTapRadiusDp, stopTapMaxRadiusM, metersPerDpAt;
 
@@ -54,3 +55,18 @@ double map3dTiltTarget(bool tilted, bool dataSaver) {
 bool map3dUsesJump(bool disableAnimations) => disableAnimations;
 
 bool map3dShouldReportFailure(bool alreadyReported) => !alreadyReported;
+
+bool shouldLateVehicleRefit({
+  required bool didInitialFit,
+  required bool initialFitHadVehicles,
+  required bool panned,
+  required bool hasActiveMap,
+  required bool hasVehicles,
+}) =>
+    didInitialFit &&
+    !initialFitHadVehicles &&
+    !panned &&
+    hasActiveMap &&
+    hasVehicles;
+
+bool canInitialFit({required bool hasActiveMap}) => hasActiveMap;

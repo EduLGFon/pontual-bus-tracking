@@ -10,26 +10,22 @@ import 'package:maplibre/maplibre.dart';
 import 'package:pontual/core/geo/geo.dart' as geo;
 import 'package:pontual/domain/learning/global_stop.dart';
 import 'package:pontual/features/map/tile_source.dart';
+import 'package:pontual/features/map3d/map_camera_controls.dart';
+import 'package:pontual/features/map3d/map3d_math.dart';
 import 'package:pontual/features/map3d/map3d_style.dart';
 import 'package:pontual/ui/design/components/live_pulse.dart'
     show LivePulseScope;
 import 'package:pontual/ui/design/components/route_direction_layer.dart'
-    show RouteArrow, routeArrowPlacements, maxRouteArrows;
+    show RouteArrow, routeArrowPlacements;
 import 'package:pontual/ui/design/components/vehicle_marker.dart';
 import 'package:pontual/ui/design/tokens/line_colors.dart';
+import 'package:pontual/ui/design/tokens/spacing.dart';
+import 'package:pontual/ui/features/line/line_map_controls.dart';
 import 'package:pontual/ui/features/map3d/map3d_tilt_button.dart';
 import 'package:pontual/ui/features/line/line_map.dart'
-    show
-        cityZoom,
-        neighbourhoodZoom,
-        vehicleFocusZoom,
-        stopTapMinZoom,
-        stopTapRadiusDp,
-        stopTapMaxRadiusM,
-        metersPerDpAt;
+    show cityZoom, neighbourhoodZoom, vehicleFocusZoom;
 import 'package:pontual/ui/models/vehicle_vm.dart';
-
-const int _maxMarkers = 20;
+import 'package:pontual/ui/strings/ui_strings.dart';
 
 /// Opt-in 3D map view. Mounts only when the mode is 3D.
 class Map3dView extends StatefulWidget {
@@ -50,6 +46,9 @@ class Map3dView extends StatefulWidget {
     this.onPan,
     this.panned = false,
     this.dataSaver = false,
+    this.controlsBottomPadding = 12,
+    this.onLocateViewer,
+    this.onLocateBus,
     this.onUnavailable,
     super.key,
   });
@@ -70,24 +69,29 @@ class Map3dView extends StatefulWidget {
   final VoidCallback? onPan;
   final bool panned;
   final bool dataSaver;
+  final double controlsBottomPadding;
+  final VoidCallback? onLocateViewer;
+  final VoidCallback? onLocateBus;
   final VoidCallback? onUnavailable;
 
   @override
   State<Map3dView> createState() => Map3dViewState();
 }
 
-class Map3dViewState extends State<Map3dView> {
+class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   MapController? _controller;
   late Future<MapStyle> _styleFuture;
   Brightness _brightness = Brightness.light;
   bool _notifiedUnavailable = false;
   bool _tilted = false;
   double _zoom = 0;
+  bool _mapDark = false;
 
   @override
   void initState() {
     super.initState();
     _brightness = widget.tileStyleBrightness ?? Theme.of(context).brightness;
+    _mapDark = _brightness == Brightness.dark;
     _styleFuture = loadMap3dStyle(_brightness);
   }
 
@@ -110,6 +114,10 @@ class Map3dViewState extends State<Map3dView> {
     if (b != _brightness) {
       _brightness = b;
       _styleFuture = loadMap3dStyle(b);
+    }
+    if (widget.dataSaver && _tilted) {
+      _tilted = false;
+      _controller?.moveCamera(const CameraUpdate.position(pitch: 0));
     }
   }
 
@@ -142,14 +150,11 @@ class Map3dViewState extends State<Map3dView> {
     }
     final MapController? controller = _controller;
     final double zoom = controller?.camera?.zoom ?? 0;
-    if (zoom < stopTapMinZoom) {
+    if (!map3dStopTapEnabled(zoom)) {
       return;
     }
     final Geographic p = event.point;
-    final double radiusM = stopTapRadiusDp * metersPerDpAt(p.lat, zoom);
-    final double clamped = radiusM < stopTapMaxRadiusM
-        ? radiusM
-        : stopTapMaxRadiusM;
+    final double clamped = map3dStopHitRadiusM(p.lat, zoom);
     GlobalStop? nearest;
     double nearestM = double.infinity;
     for (final GlobalStop stop in widget.stops) {
@@ -218,38 +223,51 @@ class Map3dViewState extends State<Map3dView> {
   }
 
   CameraUpdate _initialCamera() {
-    if (widget.vehicles.isNotEmpty) {
-      final VehicleVM first = widget.vehicles.first;
-      return CameraUpdate.position(
-        center: Geographic(lon: first.lng, lat: first.lat),
-        zoom: vehicleFocusZoom,
-      );
-    }
-    if (widget.routePoints.length >= 2) {
-      final List<Geographic> pts = widget.routePoints
-          .map(
-            (latlong2.LatLng p) =>
-                Geographic(lon: p.longitude, lat: p.latitude),
-          )
-          .toList(growable: false);
-      return CameraUpdate.points(pts, maxZoom: 15);
-    }
-    if (widget.viewerPosition != null) {
-      return CameraUpdate.position(
-        center: Geographic(
-          lon: widget.viewerPosition!.longitude,
-          lat: widget.viewerPosition!.latitude,
-        ),
-        zoom: neighbourhoodZoom,
-      );
-    }
-    return CameraUpdate.position(
-      center: Geographic(
-        lon: mapBounds.center.longitude,
-        lat: mapBounds.center.latitude,
-      ),
-      zoom: cityZoom,
+    final Map3dCameraTarget target = selectMap3dCameraTarget(
+      vehicleCount: widget.vehicles.length,
+      routePointCount: widget.routePoints.length,
+      hasViewer: widget.viewerPosition != null,
     );
+    switch (target) {
+      case Map3dCameraTarget.vehicles:
+        final VehicleVM first = widget.vehicles.first;
+        return CameraUpdate.position(
+          center: Geographic(lon: first.lng, lat: first.lat),
+          zoom: vehicleFocusZoom,
+        );
+      case Map3dCameraTarget.route:
+        final List<Geographic> pts = widget.routePoints
+            .map(
+              (latlong2.LatLng p) =>
+                  Geographic(lon: p.longitude, lat: p.latitude),
+            )
+            .toList(growable: false);
+        return CameraUpdate.points(pts, maxZoom: 15);
+      case Map3dCameraTarget.viewer:
+        return CameraUpdate.position(
+          center: Geographic(
+            lon: widget.viewerPosition!.longitude,
+            lat: widget.viewerPosition!.latitude,
+          ),
+          zoom: neighbourhoodZoom,
+        );
+      case Map3dCameraTarget.city:
+        return CameraUpdate.position(
+          center: Geographic(
+            lon: mapBounds.center.longitude,
+            lat: mapBounds.center.latitude,
+          ),
+          zoom: cityZoom,
+        );
+    }
+  }
+
+  void _toggleTheme() {
+    setState(() {
+      _mapDark = !_mapDark;
+      _brightness = _mapDark ? Brightness.dark : Brightness.light;
+      _styleFuture = loadMap3dStyle(_brightness);
+    });
   }
 
   void _toggleTilt() {
@@ -258,7 +276,7 @@ class Map3dViewState extends State<Map3dView> {
       return;
     }
     final bool reduce = MediaQuery.of(context).disableAnimations;
-    final double target = _tilted ? 0 : 45;
+    final double target = map3dTiltTarget(_tilted, widget.dataSaver);
     if (reduce) {
       c.moveCamera(CameraUpdate.position(pitch: target));
     } else {
@@ -321,6 +339,7 @@ class Map3dViewState extends State<Map3dView> {
                 ),
               ),
               width: const Literal(5),
+              dashArray: widget.dashedRoute ? const Literal(<num>[8, 8]) : null,
             ),
           );
         }
@@ -371,7 +390,7 @@ class Map3dViewState extends State<Map3dView> {
         }
         final List<Marker> vehicleMarkers = <Marker>[];
         final List<VehicleVM> shown = widget.vehicles
-            .take(_maxMarkers)
+            .take(map3dMaxMarkers)
             .toList(growable: false);
         for (final VehicleVM v in shown) {
           vehicleMarkers.add(
@@ -405,7 +424,7 @@ class Map3dViewState extends State<Map3dView> {
                       latlong2.LatLng(p.latitude, p.longitude),
                 )
                 .toList(),
-            maxArrows: maxRouteArrows,
+            maxArrows: map3dMaxRouteArrows,
           );
           for (int i = 0; i < arrows.length; i++) {
             chevrons.add(
@@ -437,7 +456,7 @@ class Map3dViewState extends State<Map3dView> {
                 lat: widget.viewerPosition!.latitude,
               ),
               size: const Size(22, 22),
-              child: const _ViewerDot(),
+              child: Semantics(label: 'Sua posição', child: const _ViewerDot()),
             ),
           );
         }
@@ -467,7 +486,7 @@ class Map3dViewState extends State<Map3dView> {
             WidgetLayer(markers: vehicleMarkers),
             WidgetLayer(markers: chevrons),
             WidgetLayer(markers: viewerMarkers),
-            if (!widget.dataSaver && _zoom >= 15)
+            if (map3dTiltVisible(_zoom, widget.dataSaver))
               MapAlign(
                 alignment: Alignment.topRight,
                 children: <Widget>[
@@ -476,19 +495,60 @@ class Map3dViewState extends State<Map3dView> {
               ),
             if (MediaQuery.of(context).accessibleNavigation)
               WidgetLayer(
-                markers: widget.stops
-                    .map(
-                      (GlobalStop s) => Marker(
-                        point: Geographic(lon: s.lng, lat: s.lat),
-                        size: const Size(48, 48),
-                        child: Semantics(
-                          button: true,
-                          label: s.name,
-                          child: const SizedBox(width: 48, height: 48),
-                        ),
+                markers: <Marker>[
+                  ...widget.stops.map(
+                    (GlobalStop s) => Marker(
+                      point: Geographic(lon: s.lng, lat: s.lat),
+                      size: const Size(48, 48),
+                      child: Semantics(
+                        button: true,
+                        label: s.name,
+                        onTap: widget.onStopTap == null
+                            ? null
+                            : () => widget.onStopTap!(s),
+                        child: const SizedBox(width: 48, height: 48),
                       ),
-                    )
-                    .toList(growable: false),
+                    ),
+                  ),
+                  if (widget.personalStop != null &&
+                      widget.personalStopGlobal != null)
+                    Marker(
+                      point: Geographic(
+                        lon: widget.personalStop!.longitude,
+                        lat: widget.personalStop!.latitude,
+                      ),
+                      size: const Size(48, 48),
+                      child: Semantics(
+                        button: true,
+                        label: UiStrings.myStopTitle,
+                        onTap: widget.onStopTap == null
+                            ? null
+                            : () =>
+                                  widget.onStopTap!(widget.personalStopGlobal!),
+                        child: const SizedBox(width: 48, height: 48),
+                      ),
+                    ),
+                ],
+              ),
+            const MapBackButton(),
+            const MapAttributionChip(),
+            Positioned(
+              top: Space.x12 + MediaQuery.paddingOf(context).top,
+              right: Space.x2,
+              child: MapCircleButton(
+                icon: _mapDark ? Icons.light_mode : Icons.dark_mode,
+                semanticLabel: _mapDark ? 'Mapa claro' : 'Mapa escuro',
+                fill: Theme.of(context).colorScheme.surface
+                    .withValues(alpha: 0.9),
+                border: Theme.of(context).colorScheme.outline,
+                onTap: _toggleTheme,
+              ),
+            ),
+            if (widget.panned)
+              MapLocateControls(
+                bottomPadding: widget.controlsBottomPadding,
+                onLocateViewer: widget.onLocateViewer ?? () {},
+                onLocateBus: widget.onLocateBus ?? () {},
               ),
           ],
         );
@@ -498,6 +558,7 @@ class Map3dViewState extends State<Map3dView> {
 
   MapController get mapController => _controller!;
 
+  @override
   void centerOnViewer() {
     final MapController? c = _controller;
     if (c == null) {
@@ -524,6 +585,7 @@ class Map3dViewState extends State<Map3dView> {
     );
   }
 
+  @override
   void centerOnClosestBus() {
     final MapController? c = _controller;
     if (c == null || widget.vehicles.isEmpty) {
@@ -574,6 +636,7 @@ class Map3dViewState extends State<Map3dView> {
     );
   }
 
+  @override
   void centerOnMyStop() {
     final MapController? c = _controller;
     final latlong2.LatLng? stop = widget.personalStop;
@@ -588,6 +651,7 @@ class Map3dViewState extends State<Map3dView> {
     );
   }
 
+  @override
   void fitToContent({EdgeInsets padding = EdgeInsets.zero}) {
     final MapController? c = _controller;
     if (c == null) {

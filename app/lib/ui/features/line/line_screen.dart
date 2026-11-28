@@ -24,7 +24,9 @@ import 'package:pontual/ui/design/tokens/spacing.dart';
 import 'package:pontual/ui/features/line/line_dock.dart';
 import 'package:pontual/ui/features/line/line_expanded.dart';
 import 'package:pontual/ui/features/line/line_map.dart';
+import 'package:pontual/features/map3d/map_camera_controls.dart';
 import 'package:pontual/features/map3d/map_mode.dart';
+import 'package:pontual/features/map3d/map3d_math.dart';
 import 'package:pontual/ui/features/map3d/map_mode_switch.dart';
 // Deferred so the MapLibre engine loads only when 3D is selected.
 import 'package:pontual/features/map3d/map3d_view.dart' deferred as map3d;
@@ -373,9 +375,9 @@ class _LineScreenState extends ConsumerState<LineScreen>
 
   /// The map layer, shared by both layouts. [controlsBottomPadding] keeps
   /// the recenter control above the sheet or the dock.
-  dynamic get _activeMapState {
+  MapCameraControls? get _activeMapState {
     if (ref.read(mapModeProvider) == MapMode.threeD) {
-      return _map3dKey.currentState;
+      return _map3dKey.currentState as MapCameraControls?;
     }
     return _mapKey.currentState;
   }
@@ -529,28 +531,32 @@ class _LineScreenState extends ConsumerState<LineScreen>
     List<VehicleVM> vehicles, {
     required EdgeInsets padding,
   }) {
+    final bool hasActiveMap = _activeMapState != null;
     if (_didInitialFit) {
-      if (!_initialFitHadVehicles &&
-          vehicles.isNotEmpty &&
-          !_panned &&
-          _mapKey.currentState != null) {
+      if (shouldLateVehicleRefit(
+        didInitialFit: true,
+        initialFitHadVehicles: _initialFitHadVehicles,
+        panned: _panned,
+        hasActiveMap: hasActiveMap,
+        hasVehicles: vehicles.isNotEmpty,
+      )) {
         _initialFitHadVehicles = true;
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && !_panned) {
-            _mapKey.currentState?.fitToContent(padding: padding);
+            _activeMapState?.fitToContent(padding: padding);
           }
         });
       }
       return;
     }
-    if (_mapKey.currentState == null) {
+    if (!canInitialFit(hasActiveMap: hasActiveMap)) {
       return;
     }
     _didInitialFit = true;
     _initialFitHadVehicles = vehicles.isNotEmpty;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _mapKey.currentState?.fitToContent(padding: padding);
+        _activeMapState?.fitToContent(padding: padding);
       }
     });
   }
