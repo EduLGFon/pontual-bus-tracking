@@ -170,6 +170,20 @@ class _ReportCard extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: Space.x1),
               child: Text(line, style: context.text.caption),
             ),
+          if (reportIsCorroborated(report)) ...<Widget>[
+            const SizedBox(height: Space.x1),
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.people_rounded,
+                  size: 16,
+                  color: context.colors.inkMuted,
+                ),
+                const SizedBox(width: Space.x1),
+                Text(reportCorroborationLabel, style: context.text.caption),
+              ],
+            ),
+          ],
           if (mine) ...<Widget>[
             const SizedBox(height: Space.x2),
             SecondaryButton(
