@@ -20,6 +20,13 @@ const assets: VendorAsset[] = [
       "https://cdn.jsdelivr.net/npm/maplibre-gl@6.20.0/dist/maplibre-gl.mjs",
   },
   {
+    relativePath: "maplibre/maplibre-gl-worker.mjs",
+    bytes: 556631,
+    sha256: "03106a5a6e0cff7d459d36f6ca0c3fdea15cfcacec85b5ad19370a49512de598",
+    upstreamUrl:
+      "https://cdn.jsdelivr.net/npm/maplibre-gl@6.20.0/dist/maplibre-gl-worker.mjs",
+  },
+  {
     relativePath: "maplibre/maplibre-gl.css",
     bytes: 71596,
     sha256: "a90798a1953017790e590f7e1bd35ff103a8a4263972cb47290b78adf86f8c20",
@@ -62,6 +69,21 @@ Deno.test("vendored map libraries match the pinned bytes and hashes", async () =
       `${asset.relativePath} sha256`,
     );
   }
+});
+
+Deno.test("MapLibre worker is resolvable next to the main module", async () => {
+  const mainModule = await Deno.readTextFile(
+    new URL("maplibre/maplibre-gl.mjs", vendorRoot),
+  );
+  assert(
+    mainModule.includes("maplibre-gl-worker.mjs"),
+    "main module references the web worker",
+  );
+
+  const worker = await Deno.stat(
+    new URL("maplibre/maplibre-gl-worker.mjs", vendorRoot),
+  );
+  assert(worker.isFile, "worker sits next to the main module");
 });
 
 Deno.test("index.html loads the map libraries from local folders", async () => {
