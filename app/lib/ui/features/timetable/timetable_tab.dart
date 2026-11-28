@@ -52,7 +52,10 @@ class TimetableTab extends StatefulWidget {
 class _TimetableTabState extends State<TimetableTab> {
   late DayType _day;
   late String _origin;
-  final ScrollController _rail = ScrollController();
+
+  /// The next-hour reveal already ran for this day/origin selection, so
+  /// parent rebuilds (for example the live tick) never scroll again.
+  /// Reset whenever the day or origin changes.
   bool _scrolledToNext = false;
 
   @override
@@ -61,12 +64,6 @@ class _TimetableTabState extends State<TimetableTab> {
     _day = dayTypeFor(widget.now);
     final List<String> origins = timetableOriginsOf(widget.line, _day);
     _origin = origins.isEmpty ? '' : origins.first;
-  }
-
-  @override
-  void dispose() {
-    _rail.dispose();
-    super.dispose();
   }
 
   /// Times of the selected day and origin.
@@ -311,7 +308,20 @@ class _TimetableTabState extends State<TimetableTab> {
     });
   }
 
-  /// Hour rail with the auto-scroll towards the next departure.
+  /// Marks the next-hour reveal as done so later rebuilds never scroll
+  /// again until the day or origin changes.
+  void _markScrolledToNext() {
+    if (_scrolledToNext || !mounted) {
+      return;
+    }
+    setState(() => _scrolledToNext = true);
+  }
+
+  /// Hour rail: a non-scrolling column of naturally sized hour rows. The
+  /// parent scroll view (the tab list, or the line sheet list when
+  /// scrollable is false) owns every drag, so every hour stays reachable
+  /// and wrapped chip lines are never clipped. The next-hour row reveals
+  /// itself once per day/origin selection through that same scrollable.
   Widget _railSection(List<String> times, String? next, int? nowMinutes) {
     // Chips carry the minute part only ("40" under hour "06"): the full
     // "HH:mm" strings would rebuild "06:06:40" values, break the past
@@ -323,53 +333,17 @@ class _TimetableTabState extends State<TimetableTab> {
           minutes: <String>[for (final String t in e.value) t.split(':').last],
         ),
     ];
-    _scrollToNext(hours, next);
     return Padding(
       padding: const EdgeInsets.only(top: Space.x4),
-      child: SizedBox(
-        height: railRowDp * hours.length,
-        child: TimeRail(
-          hours: hours,
-          nextHour: next?.split(':').first,
-          nextMinute: next?.split(':').last,
-          nowMinutes: nowMinutes,
-          scrollController: _rail,
-        ),
+      child: TimeRail(
+        hours: hours,
+        nextHour: next?.split(':').first,
+        nextMinute: next?.split(':').last,
+        nowMinutes: nowMinutes,
+        revealNext: !_scrolledToNext,
+        onRevealed: _markScrolledToNext,
       ),
     );
-  }
-
-  /// Scrolls the next hour near the top third. Only when it is far away, and
-  /// instantly when the platform asks for reduced motion.
-  void _scrollToNext(List<TimeRailHour> hours, String? next) {
-    if (next == null || _scrolledToNext) {
-      return;
-    }
-    final int index = hours.indexWhere(
-      (TimeRailHour h) => h.hour == next.split(':').first,
-    );
-    _scrolledToNext = true;
-    if (index < 2) {
-      return;
-    }
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_rail.hasClients) {
-        return;
-      }
-      final double offset = (index * railRowDp - railRowDp * 2).clamp(
-        0.0,
-        _rail.position.maxScrollExtent,
-      );
-      if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
-        _rail.jumpTo(offset);
-        return;
-      }
-      _rail.animateTo(
-        offset,
-        duration: const Duration(milliseconds: 200),
-        curve: Curves.easeOutCubic,
-      );
-    });
   }
 
   /// Footnote with the bundle timetable date and the sources link. The date
