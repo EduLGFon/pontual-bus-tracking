@@ -43,6 +43,7 @@ export interface ArrivalsPayload {
   line: number;
   passages: number[];
   headwayMin: number | null;
+  headwayP90Min: number | null;
   sampleSize: number;
 }
 
@@ -60,20 +61,34 @@ export function arrivalsPayload(
     line: lineId,
     passages,
     headwayMin: medianHeadwayMin(arr),
+    headwayP90Min: p90HeadwayMin(arr),
     sampleSize: arr.length,
   };
 }
 
-function medianHeadwayMin(sortedMs: number[]): number | null {
-  if (sortedMs.length < 2) return null;
+/** Gaps between consecutive sightings, in minutes. */
+function consecutiveGapsMin(sortedMs: readonly number[]): number[] {
   const gaps: number[] = [];
   for (let i = 1; i < sortedMs.length; i++) {
     gaps.push((sortedMs[i] - sortedMs[i - 1]) / 60000);
   }
-  gaps.sort((a, b) => a - b);
+  return gaps;
+}
+
+function medianHeadwayMin(sortedMs: readonly number[]): number | null {
+  if (sortedMs.length < 2) return null;
+  const gaps = consecutiveGapsMin(sortedMs).sort((a, b) => a - b);
   const mid = Math.floor(gaps.length / 2);
   const median = gaps.length % 2 === 1
     ? gaps[mid]
     : (gaps[mid - 1] + gaps[mid]) / 2;
   return Math.round(median * 10) / 10;
+}
+
+/** Nearest-rank p90 of consecutive gaps; needs at least 3 sightings. */
+function p90HeadwayMin(sortedMs: readonly number[]): number | null {
+  if (sortedMs.length < 3) return null;
+  const gaps = consecutiveGapsMin(sortedMs).sort((a, b) => a - b);
+  const rank = Math.ceil(0.9 * gaps.length);
+  return Math.round(gaps[Math.max(0, rank - 1)] * 10) / 10;
 }
