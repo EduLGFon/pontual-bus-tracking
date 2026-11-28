@@ -3,9 +3,10 @@
   "name": "Pontual light (Protomaps schema)",
   "metadata": {
     "pontual:schema": "protomaps-basemap-v4",
-    "pontual:licenses": "Map data (c) OpenStreetMap contributors (ODbL). Style: CC0, no third-party hosts."
+    "pontual:licenses": "Map data (c) OpenStreetMap contributors (ODbL). Style: CC0, no third-party hosts.",
+    "pontual:glyphs-note": "Offline labels need the Noto Sans PBF glyph files hosted with the map archive at maps/fonts/{fontstack}/{range}.pbf on our own host; never a third-party glyph host."
   },
-  "glyphs": "fonts/{fontstack}/{range}.pbf",
+  "glyphs": "https://pontual.spotnik.space/maps/fonts/{fontstack}/{range}.pbf",
   "sources": {
     "protomaps": {
       "type": "vector",
@@ -58,6 +59,15 @@
       "source-layer": "landuse",
       "filter": ["in", ["get", "kind"], ["literal", ["residential", "commercial", "industrial", "retail"]]],
       "paint": { "fill-color": "#EFEEE7" }
+    },
+    {
+      "id": "landuse-detail",
+      "type": "fill",
+      "source": "protomaps",
+      "source-layer": "landuse",
+      "minzoom": 13,
+      "filter": ["in", ["get", "kind"], ["literal", ["school", "hospital", "industrial", "cemetery", "pitch", "playground", "park", "beach", "grass", "forest"]]],
+      "paint": { "fill-color": "#D9D5C5", "fill-opacity": 0.35 }
     },
     {
       "id": "water",
@@ -173,6 +183,20 @@
       "paint": { "fill-color": "#E0DED2", "fill-outline-color": "#CFCCBC" }
     },
     {
+      "id": "buildings-3d",
+      "type": "fill-extrusion",
+      "source": "protomaps",
+      "source-layer": "buildings",
+      "minzoom": 15,
+      "filter": ["==", ["get", "kind"], "building"],
+      "paint": {
+        "fill-extrusion-color": "#D3D0C3",
+        "fill-extrusion-height": ["coalesce", ["get", "height"], 5],
+        "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
+        "fill-extrusion-opacity": 1
+      }
+    },
+    {
       "id": "boundaries",
       "type": "line",
       "source": "protomaps",
@@ -207,8 +231,25 @@
       "layout": {
         "text-field": ["coalesce", ["get", "name:pt"], ["get", "name"]],
         "text-font": ["literal", ["Noto Sans Regular"]],
+        "text-size": ["match", ["get", "kind"], ["highway"], 13, ["major_road"], 12, 11],
+        "symbol-placement": "line",
+        "text-allow-overlap": false
+      },
+      "paint": { "text-color": "#44544F", "text-halo-color": "#FFFFFF", "text-halo-width": 1.5 }
+    },
+    {
+      "id": "poi-labels",
+      "type": "symbol",
+      "source": "protomaps",
+      "source-layer": "pois",
+      "minzoom": 15,
+      "filter": ["all", ["has", "name"], ["in", ["get", "kind"], ["literal", ["school", "college", "kindergarten", "hospital", "clinic", "pharmacy", "supermarket", "grocery", "bus_stop", "park", "playground", "pitch", "stadium", "townhall", "police", "fire_station", "post_office", "library", "market", "place_of_worship", "fuel", "bank"]]]],
+      "layout": {
+        "text-field": ["coalesce", ["get", "name:pt"], ["get", "name"]],
+        "text-font": ["literal", ["Noto Sans Regular"]],
         "text-size": 11,
-        "symbol-placement": "line"
+        "text-allow-overlap": false,
+        "symbol-placement": "point"
       },
       "paint": { "text-color": "#44544F", "text-halo-color": "#FFFFFF", "text-halo-width": 1.5 }
     },

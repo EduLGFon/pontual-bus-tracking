@@ -1,0 +1,115 @@
+// Style detail checks for the 3D basemap. Pure JSON/IO assertions: no
+// widgets, no network and no renderer dependency. Run by `flutter test`.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+const String _glyphBase = 'https://pontual.spotnik.space';
+const int _maxStyleBytes = 20 * 1024;
+
+Map<String, dynamic> _layer(Map<String, dynamic> style, String id) {
+  for (final dynamic layer in style['layers'] as List<dynamic>) {
+    final Map<String, dynamic> candidate = layer as Map<String, dynamic>;
+    if (candidate['id'] == id) return candidate;
+  }
+  throw StateError('missing layer $id');
+}
+
+void main() {
+  for (final String path in <String>[
+    'assets/map/protomaps-light.json',
+    'assets/map/protomaps-dark.json',
+  ]) {
+    final String text = File(path).readAsStringSync();
+    final Map<String, dynamic> style = jsonDecode(text) as Map<String, dynamic>;
+
+    test('$path is MapLibre v8 JSON under 20 KB', () {
+      expect(style['version'], 8);
+      expect(style['sprite'], isNull);
+      expect(File(path).statSync().size, lessThan(_maxStyleBytes));
+      final Map<String, dynamic> sources =
+          style['sources'] as Map<String, dynamic>;
+      expect(sources.keys.toList(), <String>['protomaps']);
+      expect(
+        (sources['protomaps'] as Map<String, dynamic>)['url'],
+        'pmtiles://{PMTILES_URL}',
+      );
+    });
+
+    test('$path has detail layers for buildings, streets and POIs', () {
+      final List<dynamic> layers = style['layers'] as List<dynamic>;
+      final Set<String> ids = <String>{
+        for (final dynamic layer in layers)
+          (layer as Map<String, dynamic>)['id'] as String,
+      };
+      for (final String id in <String>[
+        'buildings',
+        'buildings-3d',
+        'landuse-detail',
+        'water-labels',
+        'roads-labels',
+        'poi-labels',
+      ]) {
+        expect(ids, contains(id), reason: path);
+      }
+      expect(
+        layers.indexOf(_layer(style, 'buildings-3d')),
+        greaterThan(layers.indexOf(_layer(style, 'buildings'))),
+        reason: path,
+      );
+    });
+
+    test('$path extrudes real footprints with a 5 m fallback', () {
+      final Map<String, dynamic> extrusion = _layer(style, 'buildings-3d');
+      expect(extrusion['type'], 'fill-extrusion');
+      expect(extrusion['source'], 'protomaps');
+      expect(extrusion['source-layer'], 'buildings');
+      expect(extrusion['minzoom'], 15);
+      expect(extrusion['filter'], <dynamic>[
+        '==',
+        <dynamic>['get', 'kind'],
+        'building',
+      ]);
+      final Map<String, dynamic> paint =
+          extrusion['paint'] as Map<String, dynamic>;
+      expect(paint['fill-extrusion-height'], <dynamic>[
+        'coalesce',
+        <dynamic>['get', 'height'],
+        5,
+      ]);
+      expect(paint['fill-extrusion-base'], <dynamic>[
+        'coalesce',
+        <dynamic>['get', 'min_height'],
+        0,
+      ]);
+      expect(paint['fill-extrusion-opacity'], 1);
+    });
+
+    test('$path labels named orientation POIs at z15', () {
+      final Map<String, dynamic> pois = _layer(style, 'poi-labels');
+      expect(pois['source-layer'], 'pois');
+      expect(pois['minzoom'], 15);
+      final Map<String, dynamic> layout =
+          pois['layout'] as Map<String, dynamic>;
+      expect(layout['text-field'], <dynamic>[
+        'coalesce',
+        <dynamic>['get', 'name:pt'],
+        <dynamic>['get', 'name'],
+      ]);
+      expect(layout['text-size'], 11);
+      expect(layout['text-allow-overlap'], isFalse);
+    });
+
+    test('$path uses only own-host glyph URLs', () {
+      expect(style['glyphs'], '$_glyphBase/maps/fonts/{fontstack}/{range}.pbf');
+      for (final Match url in RegExp(r'https?://[^\s"\\]+').allMatches(text)) {
+        expect(
+          url.group(0),
+          startsWith('$_glyphBase/'),
+          reason: 'unexpected URL in $path',
+        );
+      }
+    });
+  }
+}
