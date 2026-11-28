@@ -76,8 +76,8 @@ pmtiles verify /tmp/opencode/ms-buildings/buildings.pmtiles
 - tippecanoe: built from source (felt/tippecanoe, clone --depth 1) in
   `/tmp/tippecanoe`; command:
   `/tmp/tippecanoe/tippecanoe -o /tmp/opencode/ms-buildings/buildings.pmtiles -l buildings -Z12 -z15 --drop-densest-as-needed --no-tile-compression /tmp/opencode/ms-buildings/buildings_sao_mateus.geojson`
-- PMTiles output: `/tmp/opencode/ms-buildings/buildings.pmtiles`, 22 MB
-  (23117824 bytes). `pmtiles verify` passed.
+- PMTiles output: `/tmp/opencode/ms-buildings/buildings.pmtiles`, 21.72 MB
+  (22772988 bytes). `pmtiles verify` passed.
 - Build time (filter + tippecanoe): filter under ~30s; tippecanoe run completed
   (progress to 100%) on this machine.
 
@@ -89,9 +89,9 @@ pmtiles verify /tmp/opencode/ms-buildings/buildings.pmtiles
 - **Heights**: No reliable heights in this source; fallback 5 m is coarse. A
   later pass could join OSM heights/tags or evaluate other sources (e.g. Google
   Open Buildings 2.5D, different licence) if needed.
-- **Size/cost**: 22 MB PMTiles for the full bbox is reasonable for static
-  hosting with range requests; should be tested for render performance on target
-  devices.
+- **Size/cost**: 21.72 MB (22772988 bytes) PMTiles for the full bbox is
+  reasonable for static hosting with range requests; should be tested for render
+  performance on target devices.
 - **Next step to ship**: add a `buildings` source+layer to the MapLibre style
   (separate layer), host `buildings.pmtiles` on the static host, load only in 3D
   view with care for performance; add attribution in UI.

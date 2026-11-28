@@ -43,12 +43,15 @@ Deno.test("mapProperties applies height fallback and min_height", () => {
   const p1 = mapProperties({ height: null, confidence: 0.9 });
   assertEquals(p1.height, 5);
   assertEquals(p1.min_height, 0);
+  assertEquals(p1.confidence, 0.9);
 
   const p2 = mapProperties({ height: 12.3, confidence: 0.8 });
   assertEquals(p2.height, 12.3);
   assertEquals(p2.min_height, 0);
+  assertEquals(p2.confidence, 0.8);
 
   const p3 = mapProperties({});
   assertEquals(p3.height, 5);
   assertEquals(p3.min_height, 0);
+  assertEquals(p3.confidence, null);
 });
