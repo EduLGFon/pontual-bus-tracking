@@ -1,6 +1,7 @@
 // Loads the bundled MapLibre style for the 3D map and resolves the PMTiles
 // URL against the deployed static host (or a local offline file when present).
 import 'dart:ui' show Brightness;
+
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:maplibre/maplibre.dart' show MapStyle, MapStyleJson;
 import 'package:pontual/features/map/offline_map.dart';
