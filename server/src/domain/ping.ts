@@ -222,6 +222,7 @@ export function applyPing(
       trip.lat,
       trip.lng,
       trip.speedMps,
+      trip.heading,
       nowMs,
       cfg,
     );
