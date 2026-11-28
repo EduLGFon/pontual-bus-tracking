@@ -105,7 +105,8 @@ No test result is claimed by this document.
   reach the stop later than the terminal departure time.
 - Historical passages need at least 2 samples per cluster; today and tomorrow
   are weekday-specific; fixed terminal departures are not stop passage times.
-  Passage bins are read per stop/day and have no cache yet.
+  Today and tomorrow passage histograms are read in one query; there is no
+  separate cache.
 - A live prediction is an estimate, not a tracked countdown. It depends on
   live vehicle coverage and learned route geometry; `fallback_distance` is a
   straight-line estimate with low confidence.

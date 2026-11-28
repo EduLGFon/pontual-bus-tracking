@@ -274,7 +274,7 @@ recompute `segment_stats` from all retained bins like dwell stats.
 Each deduplicated dwell visit contributes one passage at the Sao Paulo
 wall-clock start minute of the dwell: upsert `learning_passage_bins` for
 `(stop, day_of_week, minute_of_day)` with `sample_count + 1`. Passages are
-clustered offline at read time with an 8-minute anchored window, sample-weighted
+clustered at read time with an 8-minute anchored window, sample-weighted
 mean, and at least 2 samples per cluster; confidence is `low` for 2 samples,
 `medium` for 3-4 and `high` for 5 or more. `nextTypicalPassage` returns
 today's next cluster after now, otherwise tomorrow's first cluster from
@@ -450,6 +450,9 @@ Predicted arrivals at one merged global stop. Public, IP 120/min,
   tomorrow. `hist` is weekday-specific, needs at least 2 samples per cluster,
   and is empty when no cluster qualifies. Fixed terminal departures are not
   stop passage times. Existing `items` and 404 behavior are unchanged.
+- Today and tomorrow passage histograms are read in one query; there is no
+  separate cache.
+
 ### 7.7 Client data flow
 
 `LearningRepository` (`app/lib/data/learning/`) fetches learned route, stops,
@@ -602,8 +605,8 @@ Unit (Deno, pure functions, no DB):
 - `config_test.ts`, `metrics_test.ts`: removed env/config + counter behavior.
 
 Integration (vs PostgreSQL 18.6, existing security suite):
-- Migrations 0001-0007 apply cleanly; 0007 down rolls back and reapplies.
-- Full server suite passes with `TEST_DATABASE_URL`: 136 passed, 0 failed.
+- Migrations 0001-0007 apply cleanly.
+- Full server suite passes with `TEST_DATABASE_URL`: 208 passed, 0 failed.
 - Flush writes only aggregate rows; no raw fix columns.
 - Consent, opt-out, synthetic paths do not write aggregates.
 - A row with one sample is served; no withholding gate.
