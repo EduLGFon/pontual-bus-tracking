@@ -188,18 +188,12 @@ void main() {
     expect(find.text('Ônibus quebrado · 1 relato · há 1 min'), findsOneWidget);
     expect(find.text('Ônibus lotado · 3 relatos · há 1 min'), findsOneWidget);
     expect(find.text('5+ esperando · há 1 min'), findsOneWidget);
-    expect(
-      find.bySemanticsLabel(RegExp(r'1 relato recente')),
-      findsOneWidget,
-    );
+    expect(find.bySemanticsLabel(RegExp(r'1 relato recente')), findsOneWidget);
     expect(
       find.bySemanticsLabel(RegExp(r'3 pessoas relataram')),
       findsOneWidget,
     );
-    expect(
-      find.bySemanticsLabel(RegExp(r'5 pessoas esperando')),
-      findsNothing,
-    );
+    expect(find.bySemanticsLabel(RegExp(r'5 pessoas esperando')), findsNothing);
     expect(tester.takeException(), isNull);
   });
 
