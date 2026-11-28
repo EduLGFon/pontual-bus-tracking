@@ -124,6 +124,34 @@ Statistics since last charge:
   assert(report.warnings.some((w) => w.includes("multiple uid blocks")));
 });
 
+Deno.test("parseBatterystats returns null for uid-0-only attribution", async () => {
+  const text = await Deno.readTextFile(
+    new URL("./fixtures/batterystats-uid0only.txt", import.meta.url),
+  );
+  const report = parseBatterystats(text, {
+    packageName: "com.spotnik.pontual",
+  });
+  assertEquals(report.estimatedMah, null);
+  assert(
+    report.warnings.some((w) => w.includes("unbound attribution")),
+    "should warn about unbound attribution",
+  );
+});
+
+Deno.test("parseBatterystats returns null for sibling .debug package", async () => {
+  const text = await Deno.readTextFile(
+    new URL("./fixtures/batterystats-debugonly.txt", import.meta.url),
+  );
+  const report = parseBatterystats(text, {
+    packageName: "com.spotnik.pontual",
+  });
+  assertEquals(report.estimatedMah, null);
+  assert(
+    report.warnings.some((w) => w.includes("unbound attribution")),
+    "should warn about unbound attribution",
+  );
+});
+
 Deno.test("parseBatterystats rejects garbled input", () => {
   assertThrows(
     () =>

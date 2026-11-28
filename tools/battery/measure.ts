@@ -127,16 +127,18 @@ function resolveUidForPackage(
 ): { uid: string | null; ambiguous: boolean } {
   const blocks = uidBlocks(text);
   const escaped = escapeRegExp(packageName);
-  const ownerRegex = new RegExp(`(?:Proc|Apk)\\s+${escaped}`, "i");
-  const ownerBlocks = blocks.filter((b) => ownerRegex.test(b.body));
-  // Prefer real app uids (u0a*) over the system uid 0, which may merely
-  // reference the package in aggregate wake-lock lines.
+  // Require the package to be the whole Proc/Apk value, not a prefix of a
+  // sibling such as "com.spotnik.pontual.debug".
+  const ownerRegex = new RegExp(
+    `(?:Proc|Apk)\\s+${escaped}(?![\\w.])`,
+    "i",
+  );
+  // Exclude aggregate UID 0: it only references apps in wake-lock lines.
+  const ownerBlocks = blocks.filter(
+    (b) => b.uid !== "0" && ownerRegex.test(b.body),
+  );
   const appOwners = ownerBlocks.filter((b) => b.uid.startsWith("u0a"));
-  const pool = appOwners.length > 0
-    ? appOwners
-    : ownerBlocks.length > 0
-    ? ownerBlocks
-    : blocks.filter((b) => b.body.includes(packageName));
+  const pool = appOwners.length > 0 ? appOwners : ownerBlocks;
   const uniqueUids = [...new Set(pool.map((b) => b.uid))];
   if (uniqueUids.length === 0) return { uid: null, ambiguous: false };
   if (uniqueUids.length > 1) return { uid: null, ambiguous: true };
@@ -162,13 +164,16 @@ function parseEstimatedMah(
   // Direct: package name appears on the estimated-power line itself.
   const direct = section.match(
     new RegExp(
-      `^\\s*(?:Uid\\s+\\S+:\\s*)?([0-9.]+)\\s*\\([^)]*${escaped}`,
+      `^\\s*(?:Uid\\s+\\S+:\\s*)?([0-9.]+)\\s*\\([^)]*${escaped}(?![\\w.])`,
       "m",
     ),
   );
   if (direct) return Number(direct[1]);
   const byName = section.match(
-    new RegExp(`^\\s*Uid\\s+\\S+:\\s*([0-9.]+).*${escaped}`, "mi"),
+    new RegExp(
+      `^\\s*Uid\\s+\\S+:\\s*([0-9.]+).*${escaped}(?![\\w.])`,
+      "mi",
+    ),
   );
   if (byName) return Number(byName[1]);
   // Map package -> uid via its own uid block, then read that uid's mAh.
@@ -182,7 +187,7 @@ function parseEstimatedMah(
   const uid = resolved.uid;
   if (!uid) {
     warnings.push(
-      `could not bind package ${packageName} to a unique uid block`,
+      `could not bind package ${packageName} to a unique uid block (unbound attribution)`,
     );
     return null;
   }
@@ -241,7 +246,7 @@ function parseServices(text: string, packageName: string): ServiceEntry[] {
   const seen = new Set<string>();
   // Match "Service com.spotnik.pontual.Foo:" blocks with Created/Starts.
   const re = new RegExp(
-    `^\\s*Service\\s+(${escaped}[\\w$.]*|[\\w$.]*${escaped}[\\w$.]*):\\s*$`,
+    `^\\s*Service\\s+(${escaped}(?:\\.[A-Z][\\w$]*)?):\\s*$`,
     "gm",
   );
   for (const m of text.matchAll(re)) {

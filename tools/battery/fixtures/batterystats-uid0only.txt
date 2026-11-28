@@ -1,0 +1,11 @@
+Battery History (0% used, 1 used of 256KB, 1 strings):
+Statistics since last charge:
+  Estimated power use (mAh):
+    Capacity: 4000, Computed drain: 90.0, actual drain: 90.0
+    Uid 0: 90.0 ( cpu=90.0 )
+
+  Time on battery: 1h 0m 0s 000ms (100.0%) realtime, 1h 0m 0s 000ms (100.0%) uptime
+  Discharge: 2.0 percent
+
+  0:
+    Wake lock *location*:com.spotnik.pontual.LocationService: 10m 0s 000ms (1 times) realtime
