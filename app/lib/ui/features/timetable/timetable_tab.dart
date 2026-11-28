@@ -53,6 +53,11 @@ class _TimetableTabState extends State<TimetableTab> {
   late DayType _day;
   late String _origin;
 
+  /// The next-hour reveal already ran for this day/origin selection, so
+  /// parent rebuilds (for example the live tick) never scroll again.
+  /// Reset whenever the day or origin changes.
+  bool _scrolledToNext = false;
+
   @override
   void initState() {
     super.initState();
@@ -170,6 +175,7 @@ class _TimetableTabState extends State<TimetableTab> {
             _day = day;
             final List<String> origins = timetableOriginsOf(widget.line, day);
             _origin = origins.isEmpty ? '' : origins.first;
+            _scrolledToNext = false;
           });
         },
       ),
@@ -191,6 +197,7 @@ class _TimetableTabState extends State<TimetableTab> {
       }
       setState(() {
         _origin = origin;
+        _scrolledToNext = false;
       });
     }
 
@@ -297,13 +304,24 @@ class _TimetableTabState extends State<TimetableTab> {
       _day = day;
       final List<String> origins = timetableOriginsOf(widget.line, day);
       _origin = origins.isEmpty ? '' : origins.first;
+      _scrolledToNext = false;
     });
+  }
+
+  /// Marks the next-hour reveal as done so later rebuilds never scroll
+  /// again until the day or origin changes.
+  void _markScrolledToNext() {
+    if (_scrolledToNext || !mounted) {
+      return;
+    }
+    setState(() => _scrolledToNext = true);
   }
 
   /// Hour rail: a non-scrolling column of naturally sized hour rows. The
   /// parent scroll view (the tab list, or the line sheet list when
   /// scrollable is false) owns every drag, so every hour stays reachable
-  /// and wrapped chip lines are never clipped.
+  /// and wrapped chip lines are never clipped. The next-hour row reveals
+  /// itself once per day/origin selection through that same scrollable.
   Widget _railSection(List<String> times, String? next, int? nowMinutes) {
     // Chips carry the minute part only ("40" under hour "06"): the full
     // "HH:mm" strings would rebuild "06:06:40" values, break the past
@@ -322,6 +340,8 @@ class _TimetableTabState extends State<TimetableTab> {
         nextHour: next?.split(':').first,
         nextMinute: next?.split(':').last,
         nowMinutes: nowMinutes,
+        revealNext: !_scrolledToNext,
+        onRevealed: _markScrolledToNext,
       ),
     );
   }

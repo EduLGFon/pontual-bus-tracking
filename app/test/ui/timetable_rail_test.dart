@@ -1,6 +1,8 @@
 // Regression for the line-sheet timetable scroll: the hour rail is a
 // non-scrolling column inside the parent scroll view, so the outer sheet
-// scrolls through every hour row and the last time stays reachable.
+// scrolls through every hour row and the last time stays reachable. The
+// next-hour row reveals itself once per selection through the nearest
+// ancestor scrollable, and chips of one hour sit side by side.
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pontual/data/static_data/static_data.dart';
@@ -32,29 +34,42 @@ StaticLine get _longLine {
   );
 }
 
-/// Wednesday wall clock before the first departure, so the hero never hides
-/// the last hour row. UTC 07:00 is 04:00 in Sao Mateus (UTC-3).
-final DateTime _earlyMorning = DateTime.utc(2026, 10, 14, 7);
+/// Wednesday wall clock at noon: the next departure is 12:00, far down the
+/// rail, so the reveal has somewhere to scroll to. UTC 15:00 is 12:00 in
+/// Sao Mateus (UTC-3).
+final DateTime _midday = DateTime.utc(2026, 10, 14, 15);
 
 /// Sheet-like embedding: the tab without its own scrollable inside the
 /// outer list, as LineSheet does.
-Widget _sheetLike(StaticLine line) {
+Widget _sheetLike(StaticLine line, DateTime now) {
   return MaterialApp(
     home: Scaffold(
       body: ListView(
         children: <Widget>[
-          TimetableTab(line: line, now: _earlyMorning, scrollable: false),
+          TimetableTab(line: line, now: now, scrollable: false),
         ],
       ),
     ),
   );
 }
 
+/// Sizes the test view to [size] in logical pixels.
+Future<void> _useView(WidgetTester tester, Size size) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1;
+  await tester.binding.setSurfaceSize(size);
+  addTearDown(() {
+    tester.view.resetPhysicalSize();
+    tester.view.resetDevicePixelRatio();
+    return tester.binding.setSurfaceSize(null);
+  });
+}
+
 void main() {
   testWidgets('rail has no nested scrollable of its own', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(_sheetLike(_longLine));
+    await tester.pumpWidget(_sheetLike(_longLine, _midday));
     await tester.pump();
     expect(find.byType(TimeRail), findsOneWidget);
     expect(
@@ -67,29 +82,72 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('outer sheet scroll reaches the last hour row', (
+  testWidgets('next-hour row reveals itself without manual scrolling', (
     WidgetTester tester,
   ) async {
-    tester.view.physicalSize = const Size(400, 800);
-    tester.view.devicePixelRatio = 1;
-    await tester.binding.setSurfaceSize(const Size(400, 800));
-    addTearDown(() {
-      tester.view.resetPhysicalSize();
-      tester.view.resetDevicePixelRatio();
-      return tester.binding.setSurfaceSize(null);
-    });
-    await tester.pumpWidget(_sheetLike(_longLine));
+    // Sheet embedding: the reveal scrolls the outer line-sheet list.
+    await tester.pumpWidget(_sheetLike(_longLine, _midday));
     await tester.pump();
-    // The last hour row starts offstage in a small viewport.
-    expect(find.text('23'), findsWidgets);
-    await tester.scrollUntilVisible(find.text('23').last, 400);
+    await tester.pump(const Duration(milliseconds: 300));
+    final Rect sheetRect = tester.getRect(find.text('12'));
+    expect(sheetRect.top, greaterThanOrEqualTo(0));
+    expect(
+      sheetRect.bottom,
+      lessThanOrEqualTo(tester.view.physicalSize.height),
+    );
+    expect(tester.takeException(), isNull);
+
+    // Standalone tab: the reveal scrolls the tab's own list instead.
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TimetableTab(line: _longLine, now: _midday),
+        ),
+      ),
+    );
     await tester.pump();
-    final Rect rect = tester.getRect(find.text('23').last);
+    await tester.pump(const Duration(milliseconds: 300));
+    final Rect tabRect = tester.getRect(find.text('12'));
+    expect(tabRect.top, greaterThanOrEqualTo(0));
+    expect(tabRect.bottom, lessThanOrEqualTo(tester.view.physicalSize.height));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('outer sheet scroll reaches the last chip', (
+    WidgetTester tester,
+  ) async {
+    await _useView(tester, const Size(400, 800));
+    await tester.pumpWidget(_sheetLike(_longLine, _midday));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // The last chip of the last hour, in tree order.
+    final Finder lastChip = find.text('45', skipOffstage: false).last;
+    await tester.scrollUntilVisible(lastChip, 500);
+    await tester.pump();
+    final Rect rect = tester.getRect(lastChip);
     expect(rect.top, greaterThanOrEqualTo(0));
     expect(rect.bottom, lessThanOrEqualTo(800));
-    // The wrapped minute chips of the last hour render instead of
-    // clipping at a fixed row extent.
-    expect(find.text('45', skipOffstage: false), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('chips of one hour sit side by side', (
+    WidgetTester tester,
+  ) async {
+    await _useView(tester, const Size(400, 800));
+    await tester.pumpWidget(_sheetLike(_longLine, _midday));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    // The first row carries 05:00, 05:15, 05:30 and 05:45; one chip per
+    // line would stagger their vertical centers.
+    final double dy = tester
+        .getCenter(find.text('00', skipOffstage: false).first)
+        .dy;
+    for (final String minute in <String>['15', '30', '45']) {
+      expect(
+        tester.getCenter(find.text(minute, skipOffstage: false).first).dy,
+        dy,
+      );
+    }
     expect(tester.takeException(), isNull);
   });
 }

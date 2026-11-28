@@ -3,7 +3,10 @@
 // widget. The next departure is highlighted with the primary fill. The rail
 // never scrolls on its own: it is a Column of naturally sized hour rows so
 // the parent scroll view owns every drag and every row stays reachable.
-// See docs/ui/UI_SPEC.md 7.6.
+// The next-hour row reveals itself once per selection via the nearest
+// ancestor scrollable. See docs/ui/UI_SPEC.md 7.6.
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:pontual/ui/design/components/pressable.dart';
 import 'package:pontual/ui/design/theme/context.dart';
@@ -27,7 +30,7 @@ class TimeRailHour {
 }
 
 /// Timetable rail.
-class TimeRail extends StatelessWidget {
+class TimeRail extends StatefulWidget {
   /// Creates the rail.
   const TimeRail({
     required this.hours,
@@ -35,7 +38,8 @@ class TimeRail extends StatelessWidget {
     this.nextMinute,
     this.nowMinutes,
     this.onSelect,
-    this.scrollController,
+    this.revealNext = true,
+    this.onRevealed,
     super.key,
   });
 
@@ -54,17 +58,97 @@ class TimeRail extends StatelessWidget {
   /// Called when a minute chip is tapped.
   final ValueChanged<String>? onSelect;
 
-  /// Optional external scroll controller, for auto-scrolling to the next
-  /// departure. Deprecated and ignored: the rail no longer scrolls on its
-  /// own, the parent scroll view owns every drag. Kept so existing callers
-  /// keep compiling while units migrate.
-  @Deprecated('TimeRail no longer scrolls; remove the controller.')
-  final ScrollController? scrollController;
+  /// Whether the next-hour row reveals itself in the nearest ancestor
+  /// scrollable after layout. The parent passes false once the reveal ran
+  /// and true again after a day/origin change.
+  final bool revealNext;
+
+  /// Called after the reveal was attempted, so the parent can stop asking.
+  final VoidCallback? onRevealed;
+
+  @override
+  State<TimeRail> createState() => _TimeRailState();
+}
+
+class _TimeRailState extends State<TimeRail> {
+  /// Key of the next-hour row. The rail owns no scrollable: the key only
+  /// locates the row for [Scrollable.ensureVisible], which scrolls the
+  /// nearest ancestor list (the tab list or the line sheet list).
+  final GlobalKey _nextKey = GlobalKey();
+
+  /// A reveal already queued for this request, so parent rebuilds before
+  /// the frame runs cannot queue it twice.
+  bool _scheduled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _scheduleReveal();
+  }
+
+  @override
+  void didUpdateWidget(TimeRail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.revealNext &&
+        (!oldWidget.revealNext || widget.nextHour != oldWidget.nextHour)) {
+      _scheduleReveal();
+    }
+  }
+
+  /// Brings the next-hour row near the top third of the nearest scrollable,
+  /// once per parent request. Rows already near the top need no scroll;
+  /// reduced motion jumps instead of animating.
+  void _scheduleReveal() {
+    if (!widget.revealNext || _scheduled) {
+      return;
+    }
+    _scheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scheduled = false;
+      if (!mounted || !widget.revealNext) {
+        return;
+      }
+      _reveal();
+    });
+  }
+
+  /// Runs the queued reveal.
+  void _reveal() {
+    final String? next = widget.nextHour;
+    final int index = next == null
+        ? -1
+        : widget.hours.indexWhere((TimeRailHour h) => h.hour == next);
+    if (index >= 2) {
+      final BuildContext? row = _nextKey.currentContext;
+      if (row != null) {
+        final Future<void> done;
+        if (MediaQuery.maybeDisableAnimationsOf(context) ?? false) {
+          done = Scrollable.ensureVisible(row, alignment: 0.33);
+        } else {
+          done = Scrollable.ensureVisible(
+            row,
+            alignment: 0.33,
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+          );
+        }
+        unawaited(
+          done.then((_) {
+            if (mounted) {
+              widget.onRevealed?.call();
+            }
+          }),
+        );
+        return;
+      }
+    }
+    widget.onRevealed?.call();
+  }
 
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    // A plain column: no ListView, no itemExtent, no fixed height. Rows
+    // A plain column: no ListView, no item extent, no fixed height. Rows
     // with several chips wrap onto extra lines instead of clipping, and
     // drags always reach the parent scrollable (the line sheet or the
     // tab list). Shrinks to its content so an embedding Column or ListView
@@ -73,17 +157,20 @@ class TimeRail extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        for (int index = 0; index < hours.length; index++)
+        for (int index = 0; index < widget.hours.length; index++)
           Padding(
             padding: EdgeInsets.only(
-              bottom: index == hours.length - 1 ? 0 : Space.x2,
+              bottom: index == widget.hours.length - 1 ? 0 : Space.x2,
             ),
             child: _HourRow(
-              row: hours[index],
-              isNext: hours[index].hour == nextHour,
-              nextMinute: nextMinute,
-              nowMinutes: nowMinutes,
-              onTap: onSelect,
+              key: widget.hours[index].hour == widget.nextHour
+                  ? _nextKey
+                  : null,
+              row: widget.hours[index],
+              isNext: widget.hours[index].hour == widget.nextHour,
+              nextMinute: widget.nextMinute,
+              nowMinutes: widget.nowMinutes,
+              onTap: widget.onSelect,
               colors: colors,
             ),
           ),
@@ -102,6 +189,7 @@ class _HourRow extends StatelessWidget {
     required this.nowMinutes,
     required this.onTap,
     required this.colors,
+    super.key,
   });
 
   /// Hour data of the row.
@@ -212,13 +300,19 @@ class _MinuteChip extends StatelessWidget {
       borderRadius: Radii.pill,
       child: Container(
         constraints: const BoxConstraints(minHeight: 36, minWidth: 48),
-        alignment: Alignment.center,
         padding: const EdgeInsets.symmetric(horizontal: Space.x3),
         decoration: BoxDecoration(
           color: fill,
           borderRadius: BorderRadius.circular(Radii.pill),
         ),
-        child: Text(minute, style: PontualText.label.copyWith(color: label)),
+        // No alignment here: an aligned container stretches to the full
+        // Wrap run and stacks one chip per line. The Center sizes to its
+        // content so chips of one hour sit side by side.
+        child: Center(
+          widthFactor: 1,
+          heightFactor: 1,
+          child: Text(minute, style: PontualText.label.copyWith(color: label)),
+        ),
       ),
     );
   }
