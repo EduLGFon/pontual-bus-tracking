@@ -1220,27 +1220,37 @@ export class LearningConsumer {
   }
 
   /**
-   * Aggregate passage-minute histogram for one learned stop and weekday.
-   * Returns only minute/sample pairs: no stop id, no trip and no coordinate
-   * leaves this layer. Empty when learning is off or the stop has no history.
+   * Aggregate passage-minute histograms for one learned stop and several
+   * weekdays in a single query. The result is keyed by weekday and holds only
+   * minute/sample pairs: no stop id, no trip and no coordinate leaves this
+   * layer. Empty when learning is off or the stop has no history.
    */
   async passageBins(
     stopId: string,
-    dayOfWeek: number,
-  ): Promise<Array<{ minute: number; samples: number }>> {
-    if (!this.config.enabled) return [];
+    days: readonly number[],
+  ): Promise<Map<number, Array<{ minute: number; samples: number }>>> {
+    const out = new Map<number, Array<{ minute: number; samples: number }>>();
+    if (!this.config.enabled || days.length === 0) return out;
+    const uniqueDays = [...new Set(days)].sort((a, b) => a - b);
     const rows = await this.deps.sql`
-      select minute_of_day, sample_count
+      select day_of_week, minute_of_day, sample_count
       from learning_passage_bins
-      where stop_id = ${stopId} and day_of_week = ${dayOfWeek}
-      order by minute_of_day asc
+      where stop_id = ${stopId} and day_of_week = any(${uniqueDays})
+      order by day_of_week asc, minute_of_day asc
     `;
-    return (rows as unknown as Array<
-      { minute_of_day: number; sample_count: number }
-    >).map((r) => ({
-      minute: r.minute_of_day,
-      samples: r.sample_count,
-    }));
+    for (
+      const r of rows as unknown as Array<
+        { day_of_week: number; minute_of_day: number; sample_count: number }
+      >
+    ) {
+      let bins = out.get(r.day_of_week);
+      if (!bins) {
+        bins = [];
+        out.set(r.day_of_week, bins);
+      }
+      bins.push({ minute: r.minute_of_day, samples: r.sample_count });
+    }
+    return out;
   }
 
   async allLearnedRoutes(): Promise<

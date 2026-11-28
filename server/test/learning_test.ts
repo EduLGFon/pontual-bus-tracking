@@ -560,10 +560,15 @@ Deno.test("passage minutes accumulate across trips and read back", async () => {
   );
   assertEquals(passages.length, 2);
   const stopId = passages[0].values[2] as string;
-  assertEquals(await consumer.passageBins(stopId, 3), [
-    { minute: 21 * 60 + 33, samples: 2 },
-  ]);
-  assertEquals(await consumer.passageBins(stopId, 4), []);
+  const binsByDay = await consumer.passageBins(stopId, [3, 4]);
+  assertEquals(binsByDay.get(3), [{ minute: 21 * 60 + 33, samples: 2 }]);
+  assertEquals(binsByDay.get(4), undefined);
+  const reads = queries.filter((q) =>
+    q.text.includes("select day_of_week, minute_of_day, sample_count")
+  );
+  assertEquals(reads.length, 1);
+  assertEquals(reads[0].values[1], [3, 4]);
+  assert(reads[0].text.includes("= any("));
 });
 
 Deno.test("a short trip keeps its middle dwell despite the trim", async () => {
@@ -901,9 +906,24 @@ Deno.test({
       assertEquals(rows[0].day_of_week, 3);
       assertEquals(rows[0].minute_of_day, 21 * 60 + 33);
       assertEquals(rows[0].sample_count, 1);
-      assertEquals(await consumer.passageBins(rows[0].stop_id, 3), [
-        { minute: 21 * 60 + 33, samples: 1 },
-      ]);
+      assertEquals(
+        (await consumer.passageBins(rows[0].stop_id, [3, 4])).get(3),
+        [{ minute: 21 * 60 + 33, samples: 1 }],
+      );
+      // One query serves both weekdays in ascending day, then minute order,
+      // regardless of the order the caller passed the days in.
+      await sql`
+        insert into learning_passage_bins
+          (line_id, direction, stop_id, day_of_week, minute_of_day, sample_count)
+        values (${lineId}, 0, ${rows[0].stop_id}, 4, 120, 3)
+      `;
+      assertEquals(
+        await consumer.passageBins(rows[0].stop_id, [4, 3]),
+        new Map([
+          [3, [{ minute: 21 * 60 + 33, samples: 1 }]],
+          [4, [{ minute: 120, samples: 3 }]],
+        ]),
+      );
     } finally {
       await cleanUp();
       await sql.end();
