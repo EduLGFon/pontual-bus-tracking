@@ -1,5 +1,8 @@
 // Regression guard for the Map3dView lifecycle: no inherited lookups in
 // initState, which crashes on first mount.
+@TestOn('vm')
+library;
+
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
