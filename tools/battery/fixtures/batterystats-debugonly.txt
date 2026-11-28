@@ -1,0 +1,17 @@
+Battery History (0% used, 1 used of 256KB, 1 strings):
+Statistics since last charge:
+  Estimated power use (mAh):
+    Capacity: 4000, Computed drain: 12.3, actual drain: 12.3
+    Uid u0a300: 12.3 ( cpu=12.3 )
+
+  Time on battery: 1h 0m 0s 000ms (100.0%) realtime, 1h 0m 0s 000ms (100.0%) uptime
+  Discharge: 0.3 percent
+
+  u0a300:
+    Proc com.spotnik.pontual.debug:
+      CPU: 1m 0s 0ms usr + 0m 0s 0ms krn ; 0ms fg
+      1 starts
+    Apk com.spotnik.pontual.debug:
+      Service com.spotnik.pontual.debug.SyncService:
+        Created for: 1m 0s 000ms uptime
+        Starts: 1, launches: 1
