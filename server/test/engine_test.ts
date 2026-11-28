@@ -571,7 +571,10 @@ Deno.test("21: snapshot shape is compact", () => {
     cfg.publishTtlS,
   );
   const bytes = new TextEncoder().encode(JSON.stringify(snap)).length;
-  assert(snap.v.length === 1 && snap.v[0].length === 8);
+  assert(snap.v.length === 1 && snap.v[0].length === 9);
+  const trust = snap.v[0][8];
+  assert(typeof trust === "number");
+  assert(Number.isInteger(trust) && trust >= 0 && trust <= 2);
   assert(bytes < 480, `snapshot too large: ${bytes}`);
 });
 
@@ -723,7 +726,7 @@ Deno.test("28: vehicle pace adapts toward new speed", () => {
   }
   const v = store.vehicles.get(id)!;
   assert(v.paceMps < 8 && v.paceMps >= 2, `pace=${v.paceMps}`);
-  // Snapshot carries paceKmh as the additive 8th field.
+  // Snapshot carries paceKmh as the additive 8th field and trust as the 9th.
   const snap = buildSnapshot(
     [...store.vehicles.values()],
     new Map([[id, membersOf(store, id, 200000, cfg.memberAliveS)]]),
@@ -731,6 +734,9 @@ Deno.test("28: vehicle pace adapts toward new speed", () => {
     200000,
     cfg.publishTtlS,
   );
-  assertEquals(snap.v[0].length, 8);
+  assertEquals(snap.v[0].length, 9);
   assertEquals(snap.v[0][7], Math.round(v.paceMps * 3.6 * 10) / 10);
+  const trust = snap.v[0][8];
+  assert(typeof trust === "number");
+  assert(Number.isInteger(trust) && trust >= 0 && trust <= 2);
 });
