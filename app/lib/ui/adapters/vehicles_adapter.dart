@@ -46,6 +46,7 @@ VehicleVM vehicleVmOf(
       ordinal: ordinal,
       paceKmh: vehicle.paceKmh,
       members: vehicle.members,
+      trust: vehicle.trust,
     );
   }
   final double paceKmh = vehicle.paceKmh ?? vehicle.kmh;
@@ -71,6 +72,7 @@ VehicleVM vehicleVmOf(
       ordinal: ordinal,
       paceKmh: vehicle.paceKmh,
       members: vehicle.members,
+      trust: vehicle.trust,
     );
   }
   return VehicleVM(
@@ -85,6 +87,7 @@ VehicleVM vehicleVmOf(
     ordinal: ordinal,
     paceKmh: vehicle.paceKmh,
     members: vehicle.members,
+    trust: vehicle.trust,
   );
 }
 

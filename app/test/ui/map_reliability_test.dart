@@ -6,9 +6,13 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:latlong2/latlong.dart';
 import 'package:pontual/features/map/tile_source.dart';
-import 'package:pontual/ui/design/theme/theme.dart';
 import 'package:pontual/ui/features/line/line_map.dart';
+import 'package:pontual/ui/design/theme/theme.dart';
 import 'package:pontual/ui/models/vehicle_vm.dart';
+import 'package:pontual/data/api/dto.dart';
+import 'package:pontual/ui/models/reliability.dart';
+import 'package:pontual/ui/design/components/reliability_card.dart';
+import 'package:pontual/ui/strings/ui_strings.dart';
 
 Widget _app({
   List<VehicleVM> vehicles = const <VehicleVM>[],
@@ -201,5 +205,98 @@ void main() {
     final LineMapState after = tester.state(find.byType(LineMap));
     expect(after.mapController.camera.center, centerBefore);
     expect(after.mapController.camera.zoom, zoomBefore);
+  });
+
+  test('ArrivalsPayload parses headwayP90Min', () {
+    final ArrivalsPayload p = ArrivalsPayload.fromJson(<String, dynamic>{
+      't': 10,
+      'line': 60,
+      'passages': <int>[0, 900, 2100],
+      'headwayMin': 15.0,
+      'headwayP90Min': 22.5,
+      'sampleSize': 3,
+    });
+    expect(p.headwayP90Min, 22.5);
+  });
+
+  test('reliability hides below two passages or missing scheduled headway', () {
+    expect(
+      reliabilityOf(
+        passages: const <int>[0],
+        headwayMin: 10.0,
+        scheduledHeadwayMin: 10.0,
+        headwayP90Min: 12.0,
+      ),
+      isNull,
+    );
+    expect(
+      reliabilityOf(
+        passages: const <int>[0, 600],
+        headwayMin: 10.0,
+        scheduledHeadwayMin: null,
+        headwayP90Min: 12.0,
+      ),
+      isNull,
+    );
+  });
+
+  testWidgets('reliability card shows median and p90 copy', (
+    WidgetTester tester,
+  ) async {
+    const ReliabilityVM r = ReliabilityVM(
+      typicalDelayMin: 2,
+      sampleSize: 3,
+      bars: <double>[0.5, 1.0],
+      headwayMin: 12.0,
+      headwayP90Min: 18.0,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: pontualLightTheme(),
+        home: const Scaffold(body: ReliabilityCard(reliability: r)),
+      ),
+    );
+    expect(find.text(UiStrings.reliabilityRecentWindow), findsOneWidget);
+    expect(find.text(UiStrings.reliabilityMedian(12)), findsOneWidget);
+    expect(find.text(UiStrings.reliabilityP90(18)), findsOneWidget);
+  });
+
+  testWidgets('reliability card hides when sample size is zero', (
+    WidgetTester tester,
+  ) async {
+    const ReliabilityVM r = ReliabilityVM(
+      typicalDelayMin: 2,
+      sampleSize: 0,
+      bars: <double>[],
+      headwayMin: 12.0,
+      headwayP90Min: 18.0,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: pontualLightTheme(),
+        home: const Scaffold(body: ReliabilityCard(reliability: r)),
+      ),
+    );
+    expect(find.byType(ReliabilityCard), findsOneWidget);
+    expect(find.text(UiStrings.reliabilityMedian(12)), findsNothing);
+  });
+
+  testWidgets('reliability card omits p90 when missing', (
+    WidgetTester tester,
+  ) async {
+    const ReliabilityVM r = ReliabilityVM(
+      typicalDelayMin: 2,
+      sampleSize: 3,
+      bars: <double>[0.5],
+      headwayMin: 12.0,
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: pontualLightTheme(),
+        home: const Scaffold(body: ReliabilityCard(reliability: r)),
+      ),
+    );
+    expect(find.text(UiStrings.reliabilityMedian(12)), findsOneWidget);
+    expect(find.text(UiStrings.reliabilityP90(18)), findsNothing);
   });
 }
