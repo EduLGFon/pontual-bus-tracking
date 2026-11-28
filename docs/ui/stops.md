@@ -22,6 +22,10 @@ exact passage time at that stop.
   semantics-only button. Below that zoom the dots remain visible but are not
   tappable because 48 dp hit boxes overlap for stops 50 m apart.
 - All stops are still drawn. There is no silent cap and no partial list.
+- The green personal stop marker resolves its learned member stop id to the
+  merged global stop (`matchPersonalStop`: exact member id first, on-device
+  80 m fallback) and opens the same stop sheet; it stays decorative when no
+  global stop matches. No coordinates are sent.
 - At that zoom, tapping a stop opens a modal stop sheet. Reports keep their own
   path: a coarse ~150 m area, never a stop picker (D83).
 
@@ -111,8 +115,7 @@ No test result is claimed by this document.
   live vehicle coverage and learned route geometry; `fallback_distance` is a
   straight-line estimate with low confidence.
 - The global stop list can be large. Stops stay visible at city zoom but are
-  tappable at zoom 15+ by nearest stop within 24 dp (48 dp target); below that zoom the dots stay visible but non-tappable at
-  lower zoom.
+  tappable at zoom 15+ by nearest stop within 24 dp (48 dp target); below that zoom the dots stay visible but non-tappable.
 - The merged stop id is the smallest member stop id. It is stable while
   membership is unchanged but can change when stops merge or split.
 - With learning disabled both endpoints return 404. The bundle has no line
