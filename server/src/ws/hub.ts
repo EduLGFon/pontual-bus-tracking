@@ -13,6 +13,15 @@ export interface HubSocket {
 
 export const OPEN = 1;
 
+import { reportRows } from "../domain/reports.ts";
+import {
+  recordPublishLag,
+  recordWsBroadcastDuration,
+} from "../observability/metrics.ts";
+import { snapshotRows } from "../state/snapshots.ts";
+import type { Store } from "../state/store.ts";
+import type { EngineConfig } from "../domain/types.ts";
+
 interface Conn {
   socket: HubSocket;
   ip: string;
@@ -179,5 +188,51 @@ export class Hub {
       }
       this.disconnect(conn);
     }
+  }
+}
+
+/** Build and send a line snapshot, recording broadcast duration and
+ *  published-fix age. Shared by main.ts and tests. */
+export function broadcastLine(
+  store: Store,
+  hub: Hub,
+  lineId: number,
+  nowMs: number,
+  engine: EngineConfig,
+  reportsEnabled: boolean,
+): void {
+  const rows = snapshotRows(
+    store,
+    lineId,
+    nowMs,
+    engine.publishTtlS,
+    engine.memberAliveS,
+  );
+  let payload: string;
+  try {
+    payload = JSON.stringify({
+      l: lineId,
+      t: Math.floor(nowMs / 1000),
+      v: rows,
+      r: reportsEnabled ? reportRows(store, lineId, nowMs) : [],
+    });
+  } catch {
+    console.log(
+      JSON.stringify({ level: "error", msg: "bad snapshot", lineId }),
+    );
+    return;
+  }
+  let newestFixAtMs = -Infinity;
+  for (const row of rows) {
+    const vehicle = store.vehicles.get(row[0]);
+    if (vehicle && vehicle.fixAtMs > newestFixAtMs) {
+      newestFixAtMs = vehicle.fixAtMs;
+    }
+  }
+  const start = Date.now();
+  hub.broadcast(lineId, payload);
+  recordWsBroadcastDuration(Date.now() - start);
+  if (rows.length > 0 && Number.isFinite(newestFixAtMs)) {
+    recordPublishLag(nowMs - newestFixAtMs);
   }
 }

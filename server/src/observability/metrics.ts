@@ -144,26 +144,6 @@ function nearestRank(sorted: number[], p: number): number {
   return sorted[idx];
 }
 
-// Aliases for the helper class.
-export const LatencyHistogram = Histogram;
-export const BoundedHistogram = Histogram;
-export const RingHistogram = Histogram;
-export const HistogramRing = Histogram;
-export const MetricsHistogram = Histogram;
-
-// Standalone percentile helper for an array of samples.
-export function percentileStats(values: readonly number[]): HistogramSnapshot {
-  const h = new Histogram(values.length || 1);
-  for (const v of values) h.record(v);
-  // Preserve exact count semantics for empty input.
-  if (values.length === 0) return { p50: 0, p95: 0, count: 0 };
-  return h.snapshot();
-}
-
-export function percentilesOf(values: readonly number[]): HistogramSnapshot {
-  return percentileStats(values);
-}
-
 const startedAtMs = Date.now();
 let requestsTotal = 0;
 let healthChecksTotal = 0;
@@ -286,89 +266,20 @@ export function recordLearningFlushFailed(): void {
 export function recordRequestDuration(ms: number): void {
   requestDurationHistogram.record(ms);
 }
-export const recordRequestDurationMs = recordRequestDuration;
 
 export function recordWsBroadcastDuration(ms: number): void {
   wsBroadcastDurationHistogram.record(ms);
 }
-export const recordWsBroadcastDurationMs = recordWsBroadcastDuration;
 
 export function recordTickDuration(ms: number): void {
   tickDurationHistogram.record(ms);
 }
-export const recordTickDurationMs = recordTickDuration;
 
 export function recordPublishLag(ms: number): void {
   publishLagHistogram.record(ms);
 }
-export const recordPublishLagMs = recordPublishLag;
 
 // Generic helpers.
-export type HistogramMetric =
-  | "requestDurationMs"
-  | "wsBroadcastDurationMs"
-  | "tickDurationMs"
-  | "publishLagMs";
-
-export function recordHistogram(
-  metric: HistogramMetric | string,
-  value: number,
-): void {
-  switch (metric) {
-    case "requestDurationMs":
-    case "request":
-    case "requests":
-      requestDurationHistogram.record(value);
-      return;
-    case "wsBroadcastDurationMs":
-    case "wsBroadcast":
-    case "broadcast":
-      wsBroadcastDurationHistogram.record(value);
-      return;
-    case "tickDurationMs":
-    case "tick":
-    case "ticks":
-      tickDurationHistogram.record(value);
-      return;
-    case "publishLagMs":
-    case "publishLag":
-    case "publish_lag":
-      publishLagHistogram.record(value);
-      return;
-    default:
-      return;
-  }
-}
-
-export function histogram(metric: HistogramMetric | string): HistogramSnapshot {
-  switch (metric) {
-    case "requestDurationMs":
-    case "request":
-    case "requests":
-      return requestDurationHistogram.snapshot();
-    case "wsBroadcastDurationMs":
-    case "wsBroadcast":
-    case "broadcast":
-      return wsBroadcastDurationHistogram.snapshot();
-    case "tickDurationMs":
-    case "tick":
-    case "ticks":
-      return tickDurationHistogram.snapshot();
-    case "publishLagMs":
-    case "publishLag":
-    case "publish_lag":
-      return publishLagHistogram.snapshot();
-    default:
-      return { p50: 0, p95: 0, count: 0 };
-  }
-}
-
-export function getHistogram(
-  metric: HistogramMetric | string,
-): HistogramSnapshot {
-  return histogram(metric);
-}
-
 export function snapshot(): MetricsSnapshot {
   return {
     startedAt: new Date(startedAtMs).toISOString(),

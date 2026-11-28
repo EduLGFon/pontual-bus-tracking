@@ -15,6 +15,9 @@ export interface TickResult {
 }
 
 /** Run one tick. Returns the lines whose snapshots changed. */
+// Timing is recorded here because the sole caller (jobs.ts) is outside this
+// unit's owned paths and cannot inject a clock; the function remains
+// deterministic in its domain result given `nowMs`.
 export function tick(
   store: Store,
   events: EngineEvent[],
