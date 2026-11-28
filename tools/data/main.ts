@@ -11,6 +11,9 @@ const STOPS_SCHEMA_URL = new URL("data/schema/stops.schema.json", ROOT);
 const BUILD_DIR = new URL("build/", ROOT);
 const SIZE_BUDGET = 100 * 1024;
 const STOPS_BUDGET = 32 * 1024;
+const DEFAULT_MAX_AGE_DAYS = 180;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface LineFile {
   path: string;
@@ -253,6 +256,148 @@ export function checkStopsSemantics(stops: StopPoint[]): void {
   }
 }
 
+export interface ValidateOptions {
+  maxAgeDays: number;
+  strictFreshness: boolean;
+}
+
+export interface FreshnessIssue {
+  path: string;
+  kind: "missing" | "stale";
+  verifiedAt: string | null;
+  ageDays: number | null;
+}
+
+export interface FreshnessResult {
+  maxAgeDays: number;
+  checked: number;
+  fresh: number;
+  stale: number;
+  missing: number;
+  issues: FreshnessIssue[];
+}
+
+/** Parse `validate` flags. Unknown or malformed flags are usage errors. */
+export function parseValidateArgs(args: string[]): ValidateOptions {
+  let maxAgeDays = DEFAULT_MAX_AGE_DAYS;
+  let strictFreshness = false;
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--strict-freshness") {
+      strictFreshness = true;
+    } else if (arg === "--max-age-days") {
+      const raw = args[++i];
+      if (raw === undefined || !/^\d+$/.test(raw)) {
+        throw new Error("--max-age-days expects a non-negative integer");
+      }
+      maxAgeDays = Number(raw);
+    } else {
+      throw new Error(`unknown argument: ${arg}`);
+    }
+  }
+  return { maxAgeDays, strictFreshness };
+}
+
+/** ISO calendar date at UTC midnight, or an explicit validation error. */
+function verifiedAtMs(path: string, value: string): number {
+  if (!ISO_DATE.test(value)) {
+    throw new Error(`${path}: invalid verified_at ${value}`);
+  }
+  const ms = Date.parse(`${value}T00:00:00Z`);
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== value) {
+    throw new Error(`${path}: invalid verified_at ${value}`);
+  }
+  return ms;
+}
+
+/**
+ * Freshness of active timetables. Inactive lines are ignored, but a malformed
+ * date is always an error. `now` is injectable so tests need no clock control.
+ */
+export function checkFreshness(
+  files: LineFile[],
+  options: Partial<ValidateOptions> & { now?: Date } = {},
+): FreshnessResult {
+  const maxAgeDays = options.maxAgeDays ?? DEFAULT_MAX_AGE_DAYS;
+  if (!Number.isInteger(maxAgeDays) || maxAgeDays < 0) {
+    throw new Error(`invalid max age days: ${maxAgeDays}`);
+  }
+  const nowMs = (options.now ?? new Date()).getTime();
+  const result: FreshnessResult = {
+    maxAgeDays,
+    checked: 0,
+    fresh: 0,
+    stale: 0,
+    missing: 0,
+    issues: [],
+  };
+  for (const file of files) {
+    const value = file.data["verified_at"];
+    if (value !== null && typeof value !== "string") {
+      throw new Error(`${file.path}: invalid verified_at ${String(value)}`);
+    }
+    const verifiedMs = typeof value === "string"
+      ? verifiedAtMs(file.path, value)
+      : null;
+    if (file.data["is_active"] !== true) continue;
+    result.checked++;
+    if (verifiedMs === null) {
+      result.missing++;
+      result.issues.push({
+        path: file.path,
+        kind: "missing",
+        verifiedAt: null,
+        ageDays: null,
+      });
+      continue;
+    }
+    const ageDays = Math.floor((nowMs - verifiedMs) / MS_PER_DAY);
+    if (ageDays > maxAgeDays) {
+      result.stale++;
+      result.issues.push({
+        path: file.path,
+        kind: "stale",
+        verifiedAt: value,
+        ageDays,
+      });
+    } else {
+      result.fresh++;
+    }
+  }
+  return result;
+}
+
+/** Strict mode rejects any active line that is stale or undated. */
+export function assertFresh(result: FreshnessResult): void {
+  if (result.issues.length > 0) {
+    throw new Error(
+      `freshness: ${result.issues.length} issue(s) under --strict-freshness`,
+    );
+  }
+}
+
+/** One summary line plus one line per issue, using key=value tokens. */
+export function formatFreshness(result: FreshnessResult): string[] {
+  const summary = [
+    `checked=${result.checked}`,
+    `fresh=${result.fresh}`,
+    `stale=${result.stale}`,
+    `missing=${result.missing}`,
+    `max_age_days=${result.maxAgeDays}`,
+  ].join(" ");
+  const lines = [`freshness: ${summary}`];
+  for (const issue of result.issues) {
+    if (issue.kind === "missing") {
+      lines.push(`freshness-warn: ${issue.path} missing verified_at`);
+    } else {
+      lines.push(
+        `freshness-warn: ${issue.path} stale verified_at=${issue.verifiedAt} age_days=${issue.ageDays}`,
+      );
+    }
+  }
+  return lines;
+}
+
 async function sha12(text: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -262,11 +407,28 @@ async function sha12(text: string): Promise<string> {
     .join("").slice(0, 12);
 }
 
+/** Filesystem boundary for buildBundle; defaults to Deno's real filesystem. */
+export interface BundleFs {
+  mkdir(path: string | URL, options?: Deno.MkdirOptions): Promise<void>;
+  writeTextFile(path: string | URL, data: string): Promise<void>;
+  readDir(path: string | URL): AsyncIterable<Deno.DirEntry>;
+  readTextFile(path: string | URL): Promise<string>;
+}
+
+const denoFs: BundleFs = {
+  mkdir: (path, options) => Deno.mkdir(path, options),
+  writeTextFile: (path, data) => Deno.writeTextFile(path, data),
+  readDir: (path) => Deno.readDir(path),
+  readTextFile: (path) => Deno.readTextFile(path),
+};
+
 /** Build the deployed bundle into build/. Returns the manifest. */
 export async function buildBundle(
   files: LineFile[],
   stops: StopPoint[] = [],
   routesDir?: string | URL,
+  fs: BundleFs = denoFs,
+  apiOrigin = Deno.env.get("API_ORIGIN"),
 ): Promise<Record<string, unknown>> {
   const { encodePolyline, parseGeoJson } = await import("../route/main.ts");
   const lines = files.map((f) => f.data).sort((a, b) =>
@@ -277,9 +439,9 @@ export async function buildBundle(
   const linesHash = await sha12(linesText);
   const linesName = `lines.${linesHash}.json`;
 
-  await Deno.mkdir(BUILD_DIR, { recursive: true });
-  await Deno.mkdir(new URL("routes/", BUILD_DIR), { recursive: true });
-  await Deno.writeTextFile(new URL(linesName, BUILD_DIR), linesText);
+  await fs.mkdir(BUILD_DIR, { recursive: true });
+  await fs.mkdir(new URL("routes/", BUILD_DIR), { recursive: true });
+  await fs.writeTextFile(new URL(linesName, BUILD_DIR), linesText);
 
   const resolvedRoutesDir = routesDir === undefined
     ? new URL("../routes/", LINES_DIR)
@@ -288,7 +450,7 @@ export async function buildBundle(
     : new URL(routesDir, LINES_DIR);
   const routes: Record<string, string> = {};
   const routeFiles = new Set<string>();
-  for await (const entry of Deno.readDir(resolvedRoutesDir)) {
+  for await (const entry of fs.readDir(resolvedRoutesDir)) {
     if (entry.isFile && entry.name.endsWith(".geojson")) {
       routeFiles.add(entry.name);
     }
@@ -305,7 +467,7 @@ export async function buildBundle(
       throw new Error(`route ${name} has no go counterpart`);
     }
     const points = parseGeoJson(
-      await Deno.readTextFile(new URL(name, resolvedRoutesDir)),
+      await fs.readTextFile(new URL(name, resolvedRoutesDir)),
     );
     if (points.length > 1000) {
       throw new Error(
@@ -318,7 +480,7 @@ export async function buildBundle(
     }
     const hash = await sha12(poly);
     const outName = `${code}.${hash}.json`;
-    await Deno.writeTextFile(
+    await fs.writeTextFile(
       new URL(`routes/${outName}`, BUILD_DIR),
       JSON.stringify({ code, polyline: poly }),
     );
@@ -329,7 +491,7 @@ export async function buildBundle(
   if (stops.length > 0) {
     const stopsText = JSON.stringify(stops);
     stopsName = `stops.${await sha12(stopsText)}.json`;
-    await Deno.writeTextFile(new URL(stopsName, BUILD_DIR), stopsText);
+    await fs.writeTextFile(new URL(stopsName, BUILD_DIR), stopsText);
   }
 
   const manifest = {
@@ -339,7 +501,7 @@ export async function buildBundle(
     stops: stopsName,
     generated_at: new Date().toISOString(),
   };
-  await Deno.writeTextFile(
+  await fs.writeTextFile(
     new URL("manifest.json", BUILD_DIR),
     JSON.stringify(manifest, null, 2),
   );
@@ -351,14 +513,14 @@ export async function buildBundle(
     consent_version: 2,
     tile_url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png",
   };
-  await Deno.writeTextFile(
+  await fs.writeTextFile(
     new URL("config.json", BUILD_DIR),
     JSON.stringify(config, null, 2),
   );
 
   // Pages headers. API origin comes from the environment; production values
   // land with INFRA-05. See ARCHITECTURE.md 12.5.
-  const api = Deno.env.get("API_ORIGIN") ?? "https://api.localhost";
+  const api = apiOrigin ?? "https://api.localhost";
   const ws = api.replace(/^http/, "ws");
   const headers = `/*
   Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://tile.openstreetmap.org; connect-src 'self' ${api} ${ws} https://tile.openstreetmap.org; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'none'
@@ -374,22 +536,48 @@ export async function buildBundle(
 /data/config.json
   Cache-Control: no-cache
 `;
-  await Deno.writeTextFile(new URL("_headers", BUILD_DIR), headers);
+  await fs.writeTextFile(new URL("_headers", BUILD_DIR), headers);
   return manifest;
 }
 
 if (import.meta.main) {
-  const cmd = Deno.args[0];
+  const [cmd, ...args] = Deno.args;
+  if (cmd !== "validate" && cmd !== "build") {
+    console.error(
+      "usage: main.ts validate [--max-age-days N] [--strict-freshness] | build",
+    );
+    Deno.exit(2);
+  }
+  let options: ValidateOptions;
+  try {
+    options = parseValidateArgs(args);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    Deno.exit(2);
+  }
   const files = await readLineFiles();
   checkSemantics(files);
   const stops = await readStopsFile();
   if (cmd === "validate") {
+    let result: FreshnessResult;
+    try {
+      result = checkFreshness(files, options);
+    } catch (err) {
+      console.error(err instanceof Error ? err.message : String(err));
+      Deno.exit(1);
+    }
+    for (const line of formatFreshness(result)) console.log(line);
+    if (options.strictFreshness) {
+      try {
+        assertFresh(result);
+      } catch (err) {
+        console.error(err instanceof Error ? err.message : String(err));
+        Deno.exit(1);
+      }
+    }
     console.log(`valid: ${files.length} line files, ${stops.length} stops`);
-  } else if (cmd === "build") {
+  } else {
     const manifest = await buildBundle(files, stops);
     console.log(`built: ${JSON.stringify(manifest)}`);
-  } else {
-    console.error("usage: main.ts validate|build");
-    Deno.exit(2);
   }
 }
