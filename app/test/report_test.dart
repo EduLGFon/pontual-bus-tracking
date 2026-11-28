@@ -7,6 +7,7 @@ import 'package:pontual/data/api/dto.dart';
 import 'package:pontual/data/realtime/vehicle_repository.dart';
 import 'package:pontual/domain/reporting/report_kind.dart';
 import 'package:pontual/ui/features/reports/report_chip.dart';
+import 'package:pontual/ui/features/reports/report_detail_sheet.dart';
 import 'package:pontual/ui/features/reports/report_sheet.dart';
 import 'package:pontual/ui/features/reports/report_style.dart';
 import 'package:pontual/ui/features/reports/report_strip.dart';
@@ -107,7 +108,11 @@ void main() {
     );
     expect(
       reportChipLabel(report(kind: ReportKind.broken)),
-      'Ônibus quebrado · há 1 min',
+      'Ônibus quebrado · 1 relato · há 1 min',
+    );
+    expect(
+      reportChipLabel(report(kind: ReportKind.broken, count: 3)),
+      'Ônibus quebrado · 3 relatos · há 1 min',
     );
     expect(
       reportCountLabel(report(kind: ReportKind.waiting, count: 1)),
@@ -121,6 +126,113 @@ void main() {
       reportCountLabel(report(kind: ReportKind.broken, count: 2)),
       '2 pessoas relataram',
     );
+  });
+
+  test('counts and corroboration stay honest up to the 5+ cap', () {
+    final ReportVM single = report(kind: ReportKind.blocked);
+    final ReportVM three = report(kind: ReportKind.blocked, count: 3);
+    final ReportVM capped = report(kind: ReportKind.blocked, count: 8);
+
+    expect(reportChipCountLabel(1), '1 relato');
+    expect(reportChipCountLabel(3), '3 relatos');
+    expect(reportChipCountLabel(5), '5+ relatos');
+    expect(reportChipCountLabel(9), '5+ relatos');
+
+    expect(reportCountLabel(single), UiStrings.reportOneReport);
+    expect(reportCountLabel(three), '3 pessoas relataram');
+    expect(reportCountLabel(capped), '5+ pessoas relataram');
+
+    expect(reportDetailLines(single), contains(UiStrings.reportOneReport));
+    expect(reportDetailLines(three), contains('3 pessoas relataram'));
+    expect(reportDetailLines(capped), contains('5+ pessoas relataram'));
+
+    expect(reportSemanticLabel(single), contains(UiStrings.reportOneReport));
+    expect(
+      reportSemanticLabel(single),
+      isNot(contains(reportCorroborationLabel)),
+    );
+    expect(
+      reportSemanticLabel(three),
+      contains('3 pessoas relataram. $reportCorroborationLabel'),
+    );
+    expect(
+      reportSemanticLabel(capped),
+      contains('5+ pessoas relataram. $reportCorroborationLabel'),
+    );
+  });
+
+  testWidgets('every chip shows its reporter count and semantics', (
+    WidgetTester tester,
+  ) async {
+    final SemanticsHandle semantics = tester.ensureSemantics();
+    addTearDown(semantics.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Column(
+            children: <Widget>[
+              ReportChip(report: report(kind: ReportKind.broken)),
+              ReportChip(report: report(kind: ReportKind.full, count: 3)),
+              ReportChip(
+                report: report(
+                  kind: ReportKind.waiting,
+                  areaId: area,
+                  count: 5,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    expect(find.text('Ônibus quebrado · 1 relato · há 1 min'), findsOneWidget);
+    expect(find.text('Ônibus lotado · 3 relatos · há 1 min'), findsOneWidget);
+    expect(find.text('5+ esperando · há 1 min'), findsOneWidget);
+    expect(
+      find.bySemanticsLabel(RegExp(r'1 relato recente')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'3 pessoas relataram')),
+      findsOneWidget,
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(r'5 pessoas esperando')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('detail marks one source and corroborates several reporters', (
+    WidgetTester tester,
+  ) async {
+    tester.view.physicalSize = const Size(400, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: ReportDetailSheet(
+              reports: <ReportVM>[
+                report(kind: ReportKind.broken),
+                report(kind: ReportKind.full, count: 3),
+                report(kind: ReportKind.waiting, areaId: area, count: 7),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text(UiStrings.reportOneReport), findsOneWidget);
+    expect(find.text('3 pessoas relataram'), findsOneWidget);
+    expect(find.text('5+ pessoas esperando'), findsOneWidget);
+    expect(find.text(reportCorroborationLabel), findsNWidgets(2));
+    expect(find.byIcon(Icons.people_rounded), findsNWidgets(2));
+    expect(tester.takeException(), isNull);
   });
 
   test('area copy rounds to 50 m and hides exact positions', () {
