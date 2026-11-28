@@ -41,3 +41,16 @@ const int map3dMarkerCap = map3dMaxMarkers;
 const int map3dChevronCap = map3dMaxRouteArrows;
 double stopHitRadiusM(double lat, double zoom) =>
     map3dStopHitRadiusM(lat, zoom);
+
+bool map3dTiltVisible(double zoom, bool dataSaver) => !dataSaver && zoom >= 15;
+
+double map3dTiltTarget(bool tilted, bool dataSaver) {
+  if (dataSaver) {
+    return 0;
+  }
+  return tilted ? 0 : 45;
+}
+
+bool map3dUsesJump(bool disableAnimations) => disableAnimations;
+
+bool map3dShouldReportFailure(bool alreadyReported) => !alreadyReported;

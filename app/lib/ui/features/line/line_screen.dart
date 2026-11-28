@@ -434,6 +434,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
                 personalStop: personalStop,
                 personalStopGlobal: personalGlobal,
                 selectedKey: _selectedKey,
+                dataSaver: ref.watch(settingsProvider).dataSaver,
                 viewerPosition: ref.watch(viewerFixProvider).position,
                 onVehicleTap: (VehicleVM v) => _focus(v, true),
                 onStopTap: (GlobalStop s) => showStopSheet(context, s),

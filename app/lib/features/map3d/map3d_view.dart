@@ -17,6 +17,7 @@ import 'package:pontual/ui/design/components/route_direction_layer.dart'
     show RouteArrow, routeArrowPlacements, maxRouteArrows;
 import 'package:pontual/ui/design/components/vehicle_marker.dart';
 import 'package:pontual/ui/design/tokens/line_colors.dart';
+import 'package:pontual/ui/features/map3d/map3d_tilt_button.dart';
 import 'package:pontual/ui/features/line/line_map.dart'
     show
         cityZoom,
@@ -48,6 +49,7 @@ class Map3dView extends StatefulWidget {
     this.onStopTap,
     this.onPan,
     this.panned = false,
+    this.dataSaver = false,
     this.onUnavailable,
     super.key,
   });
@@ -67,6 +69,7 @@ class Map3dView extends StatefulWidget {
   final ValueChanged<GlobalStop>? onStopTap;
   final VoidCallback? onPan;
   final bool panned;
+  final bool dataSaver;
   final VoidCallback? onUnavailable;
 
   @override
@@ -78,6 +81,8 @@ class Map3dViewState extends State<Map3dView> {
   late Future<MapStyle> _styleFuture;
   Brightness _brightness = Brightness.light;
   bool _notifiedUnavailable = false;
+  bool _tilted = false;
+  double _zoom = 0;
 
   @override
   void initState() {
@@ -115,6 +120,18 @@ class Map3dViewState extends State<Map3dView> {
   void _handleCameraMoveStart(MapEventCameraMoveStart event) {
     if (event.reason == CameraChangeReason.gesture && widget.onPan != null) {
       widget.onPan!();
+    }
+  }
+
+  void _handleCameraMove(MapEventCameraMove event) {
+    final double z = event.camera.zoom;
+    final bool visible = z >= 15;
+    final int rounded = z.round();
+    if (visible != (_zoom >= 15) || rounded != _zoom.round()) {
+      _zoom = z;
+      setState(() {});
+    } else {
+      _zoom = z;
     }
   }
 
@@ -233,6 +250,26 @@ class Map3dViewState extends State<Map3dView> {
       ),
       zoom: cityZoom,
     );
+  }
+
+  void _toggleTilt() {
+    final MapController? c = _controller;
+    if (c == null || widget.dataSaver) {
+      return;
+    }
+    final bool reduce = MediaQuery.of(context).disableAnimations;
+    final double target = _tilted ? 0 : 45;
+    if (reduce) {
+      c.moveCamera(CameraUpdate.position(pitch: target));
+    } else {
+      c.animateCamera(
+        CameraUpdate.position(pitch: target),
+        animation: const CameraAnimation.ease(
+          duration: Duration(milliseconds: 200),
+        ),
+      );
+    }
+    setState(() => _tilted = !_tilted);
   }
 
   void _notifyUnavailable() {
@@ -408,9 +445,9 @@ class Map3dViewState extends State<Map3dView> {
           options: MapOptions(
             style: snapshot.data!,
             minZoom: mapMinZoom,
-            maxZoom: mapMaxZoom,
+            maxZoom: widget.dataSaver ? 16 : mapMaxZoom,
             minPitch: 0,
-            maxPitch: 0,
+            maxPitch: widget.dataSaver ? 0 : 45,
             maxBounds: const GeoBox(
               west: -40.25,
               south: -19.05,
@@ -423,12 +460,20 @@ class Map3dViewState extends State<Map3dView> {
           onMapCreated: _handleMapCreated,
           onClick: _handleTap,
           onCameraMoveStart: _handleCameraMoveStart,
+          onCameraMove: _handleCameraMove,
           paused: !TickerMode.of(context), // ignore: deprecated_member_use
           layers: styleLayers,
           children: <Widget>[
             WidgetLayer(markers: vehicleMarkers),
             WidgetLayer(markers: chevrons),
             WidgetLayer(markers: viewerMarkers),
+            if (!widget.dataSaver && _zoom >= 15)
+              MapAlign(
+                alignment: Alignment.topRight,
+                children: <Widget>[
+                  Map3dTiltButton(tilted: _tilted, onTap: _toggleTilt),
+                ],
+              ),
             if (MediaQuery.of(context).accessibleNavigation)
               WidgetLayer(
                 markers: widget.stops
