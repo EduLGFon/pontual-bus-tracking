@@ -165,7 +165,6 @@ void main() {
     WidgetTester tester,
   ) async {
     final SemanticsHandle semantics = tester.ensureSemantics();
-    addTearDown(semantics.dispose);
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
@@ -195,6 +194,7 @@ void main() {
     );
     expect(find.bySemanticsLabel(RegExp(r'5 pessoas esperando')), findsNothing);
     expect(tester.takeException(), isNull);
+    semantics.dispose();
   });
 
   testWidgets('detail marks one source and corroborates several reporters', (
