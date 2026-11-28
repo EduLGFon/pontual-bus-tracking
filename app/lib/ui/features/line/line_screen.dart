@@ -24,6 +24,10 @@ import 'package:pontual/ui/design/tokens/spacing.dart';
 import 'package:pontual/ui/features/line/line_dock.dart';
 import 'package:pontual/ui/features/line/line_expanded.dart';
 import 'package:pontual/ui/features/line/line_map.dart';
+import 'package:pontual/features/map3d/map_mode.dart';
+import 'package:pontual/ui/features/map3d/map_mode_switch.dart';
+// Deferred so the MapLibre engine loads only when 3D is selected.
+import 'package:pontual/features/map3d/map3d_view.dart' deferred as map3d;
 import 'package:pontual/ui/features/line/stop_sheet.dart';
 import 'package:pontual/ui/features/line/line_not_found.dart';
 import 'package:pontual/ui/features/line/line_sheet.dart';
@@ -373,6 +377,55 @@ class _LineScreenState extends ConsumerState<LineScreen>
     double controlsBottomPadding = Space.x3,
     PersonalArrivalVM? personal,
   }) {
+    final MapMode mode = ref.watch(mapModeProvider);
+    final Widget map = mode == MapMode.threeD
+        ? FutureBuilder<void>(
+            future: map3d.loadLibrary(),
+            builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
+              if (snapshot.hasError) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) {
+                    ref.read(mapModeProvider.notifier).set(MapMode.flat);
+                  }
+                });
+                return const Center(
+                  child: Text('Não foi possível carregar o mapa 3D.'),
+                );
+              }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const SizedBox.shrink();
+              }
+              return map3d.Map3dView(
+                lineKey: _staticLine?.code ?? '',
+                vehicles: vehicles,
+                selectedKey: _selectedKey,
+                viewerPosition: ref.watch(viewerFixProvider).position,
+                onUnavailable: () {
+                  if (mounted) {
+                    ref.read(mapModeProvider.notifier).set(MapMode.flat);
+                  }
+                },
+              );
+            },
+          )
+        : _buildLineMap(vehicles, personal, controlsBottomPadding);
+    return Stack(
+      children: <Widget>[
+        Positioned.fill(child: map),
+        const Positioned(
+          top: Space.x2,
+          right: Space.x2,
+          child: MapModeSwitch(),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildLineMap(
+    List<VehicleVM> vehicles,
+    PersonalArrivalVM? personal,
+    double controlsBottomPadding,
+  ) {
     final String tileUrl = ref.watch(tileUrlProvider).value ?? _tileUrlFallback;
     final List<GlobalStop> stops =
         ref.watch(allStopsProvider).value ?? const <GlobalStop>[];
