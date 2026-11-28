@@ -34,17 +34,28 @@ StaticLine get _longLine {
   );
 }
 
-/// Wednesday wall clock at noon: the next departure is 12:00, far down the
-/// rail, so the reveal has somewhere to scroll to. UTC 15:00 is 12:00 in
-/// Sao Mateus (UTC-3).
+/// Wednesday wall clock at noon, used by the chip layout tests.
+/// UTC 15:00 is 12:00 in Sao Mateus (UTC-3).
 final DateTime _midday = DateTime.utc(2026, 10, 14, 15);
+
+/// Wednesday wall clock at 18:00, used by the reveal test: the next hour
+/// (18) starts below the default 600 dp viewport, so only a real scroll
+/// brings it into view. UTC 21:00 is 18:00 in Sao Mateus (UTC-3).
+final DateTime _evening = DateTime.utc(2026, 10, 14, 21);
+
+/// Logical size of the test viewport, in the same coordinate space as
+/// [WidgetTester.getRect].
+Size _viewSize(WidgetTester tester) {
+  return tester.view.physicalSize / tester.view.devicePixelRatio;
+}
 
 /// Sheet-like embedding: the tab without its own scrollable inside the
 /// outer list, as LineSheet does.
-Widget _sheetLike(StaticLine line, DateTime now) {
+Widget _sheetLike(StaticLine line, DateTime now, {ScrollController? parent}) {
   return MaterialApp(
     home: Scaffold(
       body: ListView(
+        controller: parent,
         children: <Widget>[
           TimetableTab(line: line, now: now, scrollable: false),
         ],
@@ -85,31 +96,53 @@ void main() {
   testWidgets('next-hour row reveals itself without manual scrolling', (
     WidgetTester tester,
   ) async {
+    final Size viewSize = _viewSize(tester);
     // Sheet embedding: the reveal scrolls the outer line-sheet list.
-    await tester.pumpWidget(_sheetLike(_longLine, _midday));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 300));
-    final Rect sheetRect = tester.getRect(find.text('12'));
-    expect(sheetRect.top, greaterThanOrEqualTo(0));
-    expect(
-      sheetRect.bottom,
-      lessThanOrEqualTo(tester.view.physicalSize.height),
+    final ScrollController sheetScroll = ScrollController();
+    addTearDown(sheetScroll.dispose);
+    await tester.pumpWidget(
+      _sheetLike(_longLine, _evening, parent: sheetScroll),
     );
+    await tester.pump();
+    // Before the 200 ms reveal runs, the list sits at the top and the
+    // next-hour row lies below the logical viewport.
+    final double sheetStart = sheetScroll.position.pixels;
+    final Rect sheetBefore = tester.getRect(find.text('18'));
+    expect(sheetBefore.top, greaterThan(viewSize.height));
+    await tester.pump(const Duration(milliseconds: 300));
+    // A real scroll happened: without Scrollable.ensureVisible the offset
+    // would still equal the starting one and the row would stay below.
+    expect(sheetScroll.position.pixels, greaterThan(sheetStart));
+    final Rect sheetRect = tester.getRect(find.text('18'));
+    expect(sheetRect.top, greaterThanOrEqualTo(0));
+    expect(sheetRect.bottom, lessThanOrEqualTo(viewSize.height));
     expect(tester.takeException(), isNull);
 
     // Standalone tab: the reveal scrolls the tab's own list instead.
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: TimetableTab(line: _longLine, now: _midday),
+          body: TimetableTab(line: _longLine, now: _evening),
         ),
       ),
     );
     await tester.pump();
+    final ScrollableState tabScrollable = tester.state<ScrollableState>(
+      find.descendant(
+        of: find.byType(TimetableTab),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    final double tabStart = tabScrollable.position.pixels;
+    expect(
+      tester.getRect(find.text('18')).top,
+      greaterThan(_viewSize(tester).height),
+    );
     await tester.pump(const Duration(milliseconds: 300));
-    final Rect tabRect = tester.getRect(find.text('12'));
+    expect(tabScrollable.position.pixels, greaterThan(tabStart));
+    final Rect tabRect = tester.getRect(find.text('18'));
     expect(tabRect.top, greaterThanOrEqualTo(0));
-    expect(tabRect.bottom, lessThanOrEqualTo(tester.view.physicalSize.height));
+    expect(tabRect.bottom, lessThanOrEqualTo(_viewSize(tester).height));
     expect(tester.takeException(), isNull);
   });
 
@@ -117,6 +150,7 @@ void main() {
     WidgetTester tester,
   ) async {
     await _useView(tester, const Size(400, 800));
+    final Size viewSize = _viewSize(tester);
     await tester.pumpWidget(_sheetLike(_longLine, _midday));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
@@ -126,7 +160,7 @@ void main() {
     await tester.pump();
     final Rect rect = tester.getRect(lastChip);
     expect(rect.top, greaterThanOrEqualTo(0));
-    expect(rect.bottom, lessThanOrEqualTo(800));
+    expect(rect.bottom, lessThanOrEqualTo(viewSize.height));
     expect(tester.takeException(), isNull);
   });
 
