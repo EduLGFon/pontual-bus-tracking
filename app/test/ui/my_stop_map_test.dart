@@ -17,6 +17,7 @@ import 'package:pontual/ui/strings/ui_strings.dart';
 Widget _app({
   LatLng? personalStop,
   String? personalStopLabel,
+  GlobalStop? personalStopGlobal,
   List<GlobalStop> stops = const <GlobalStop>[],
   ValueChanged<GlobalStop>? onStopTap,
   LatLng? viewerPosition,
@@ -31,6 +32,7 @@ Widget _app({
         httpClient: MockClient((_) async => http.Response.bytes(<int>[], 404)),
         stops: stops,
         onStopTap: onStopTap,
+        personalStopGlobal: personalStopGlobal,
         viewerPosition: viewerPosition,
         personalStop: personalStop,
         personalStopLabel: personalStopLabel,
@@ -68,7 +70,7 @@ void main() {
     state.centerOnMyStop();
   });
 
-  testWidgets('renders every passed stop and taps one at max zoom', (
+  testWidgets('renders every passed stop and taps one at street zoom', (
     tester,
   ) async {
     final List<GlobalStop> stops = <GlobalStop>[
@@ -86,7 +88,7 @@ void main() {
     expect(find.bySemanticsLabel('Ponto: Ponto A'), findsNothing);
 
     final LineMapState state = tester.state(find.byType(LineMap));
-    state.mapController.move(center, mapMaxZoom);
+    state.mapController.move(center, stopTapMinZoom);
     await tester.pump();
     expect(find.bySemanticsLabel('Ponto: Ponto A'), findsOneWidget);
     expect(
@@ -98,7 +100,58 @@ void main() {
     expect(tapped?.id, 'stop-a');
   });
 
-  testWidgets('50 m stops only tap at max zoom without neighbor overlap', (
+  testWidgets('the stop dot is bigger and shows a tap ring', (tester) async {
+    await tester.pumpWidget(
+      _app(
+        stops: const <GlobalStop>[
+          GlobalStop(id: 'stop-a', lat: -18.725, lng: -39.9, name: 'Ponto A'),
+        ],
+        onStopTap: (GlobalStop stop) {},
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    state.mapController.move(center, stopTapMinZoom);
+    await tester.pump();
+    final List<Size> sizes = <Size>[
+      for (final Container box in tester.widgetList<Container>(
+        find.descendant(
+          of: find.byKey(const ValueKey<String>('stop-stop-a')),
+          matching: find.byType(Container),
+        ),
+      ))
+        tester.getSize(find.byWidget(box)),
+    ];
+    // The dot itself grew past the old 10 dp and the ring around it is
+    // the tap affordance.
+    expect(sizes, contains(const Size(14, 14)));
+    expect(sizes, contains(const Size(22, 22)));
+  });
+
+  testWidgets('a tap near the dot opens the nearest stop', (tester) async {
+    GlobalStop? tapped;
+    await tester.pumpWidget(
+      _app(
+        stops: const <GlobalStop>[
+          GlobalStop(id: 'stop-a', lat: -18.725, lng: -39.9, name: 'Ponto A'),
+        ],
+        onStopTap: (GlobalStop stop) => tapped = stop,
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    state.mapController.move(center, stopTapMinZoom);
+    await tester.pump();
+    // Half of the 48 dp target around the dot still opens it.
+    final Offset dot = tester.getCenter(
+      find.byKey(const ValueKey<String>('stop-stop-a')),
+    );
+    await tester.tapAt(dot + const Offset(18, 0));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tapped?.id, 'stop-a');
+  });
+
+  testWidgets('50 m neighbours each open their own stop at street zoom', (
     tester,
   ) async {
     // 1 degree of latitude is about 110.574 km at São Mateus.
@@ -128,21 +181,84 @@ void main() {
     );
     await tester.pump();
     final LineMapState state = tester.state(find.byType(LineMap));
-    state.mapController.move(center, 16);
+    state.mapController.move(center, stopTapMinZoom);
     await tester.pump();
-    expect(find.bySemanticsLabel('Ponto: Ponto A'), findsNothing);
-    await tester.tap(find.byKey(const ValueKey<String>('stop-stop-a')));
-    await tester.pump(const Duration(milliseconds: 300));
-    expect(tapped, isNull);
-
-    state.mapController.move(center, mapMaxZoom);
-    await tester.pump();
+    // The nearest stop wins, so the pair never fights over one target.
     await tester.tap(find.byKey(const ValueKey<String>('stop-stop-a')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(tapped?.id, 'stop-a');
     await tester.tap(find.byKey(const ValueKey<String>('stop-stop-b')));
     await tester.pump(const Duration(milliseconds: 300));
     expect(tapped?.id, 'stop-b');
+  });
+
+  testWidgets('stops stay inert below street zoom', (tester) async {
+    GlobalStop? tapped;
+    await tester.pumpWidget(
+      _app(
+        stops: const <GlobalStop>[
+          GlobalStop(id: 'stop-a', lat: -18.725, lng: -39.9, name: 'Ponto A'),
+        ],
+        onStopTap: (GlobalStop value) => tapped = value,
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    state.mapController.move(center, stopTapMinZoom - 1);
+    await tester.pump();
+    expect(find.bySemanticsLabel('Ponto: Ponto A'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey<String>('stop-stop-a')));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tapped, isNull);
+  });
+
+  testWidgets('the personal stop opens its own stop sheet', (tester) async {
+    const GlobalStop personal = GlobalStop(
+      id: 'personal-global',
+      lat: -18.725,
+      lng: -39.9,
+      name: 'Ponto A',
+    );
+    GlobalStop? tapped;
+    await tester.pumpWidget(
+      _app(
+        personalStop: center,
+        personalStopLabel: UiStrings.myStopMapLabel(120),
+        personalStopGlobal: personal,
+        onStopTap: (GlobalStop stop) => tapped = stop,
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    state.mapController.move(center, stopTapMinZoom);
+    await tester.pump();
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey<String>('my-stop-marker'))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tapped?.id, 'personal-global');
+  });
+
+  testWidgets('the personal stop stays inert without a global stop', (
+    tester,
+  ) async {
+    GlobalStop? tapped;
+    await tester.pumpWidget(
+      _app(
+        personalStop: center,
+        personalStopLabel: UiStrings.myStopMapLabel(120),
+        onStopTap: (GlobalStop stop) => tapped = stop,
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    state.mapController.move(center, stopTapMinZoom);
+    await tester.pump();
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey<String>('my-stop-marker'))),
+    );
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(tapped, isNull);
   });
 
   testWidgets('500 stops render without errors', (tester) async {

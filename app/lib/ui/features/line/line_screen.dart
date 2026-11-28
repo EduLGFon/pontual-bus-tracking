@@ -30,6 +30,7 @@ import 'package:pontual/ui/features/line/line_sheet.dart';
 import 'package:pontual/ui/features/line/line_sheet_geometry.dart';
 import 'package:pontual/ui/features/line/my_stop_location.dart';
 import 'package:pontual/ui/features/line/personal_arrival_providers.dart';
+import 'package:pontual/ui/features/line/personal_stop_match.dart';
 import 'package:pontual/ui/features/line/viewer_location.dart';
 import 'package:pontual/ui/models/report_vm.dart';
 import 'package:pontual/ui/models/vehicle_vm.dart';
@@ -383,6 +384,15 @@ class _LineScreenState extends ConsumerState<LineScreen>
         : ref.watch(decodedRouteProvider((lineId: lineId, code: code)));
     final List<latlong2.LatLng> routePoints = decoded.go;
     final List<latlong2.LatLng> returnRoutePoints = decoded.back;
+    // The personal stop is a learned stop of this line: the global stop
+    // that carries it opens the same sheet as any other dot. Only the
+    // opaque ids travel; the coordinates stay on the device.
+    final GlobalStop? personalGlobal = matchPersonalStop(
+      stops: stops,
+      stopId: personal?.stopId,
+      lat: personal?.stopLat,
+      lng: personal?.stopLng,
+    );
     return LineMap(
       // Global key so the parent can command the camera without rebuilding
       // the map when the sheet moves.
@@ -403,6 +413,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
       personalStopLabel: personal?.stopDistanceM == null
           ? null
           : UiStrings.myStopMapLabel(personal!.stopDistanceM!),
+      personalStopGlobal: personalGlobal,
       controlsBottomPadding: controlsBottomPadding,
       onPan: () => setState(() => _panned = true),
       onLocateViewer: _locateViewer,

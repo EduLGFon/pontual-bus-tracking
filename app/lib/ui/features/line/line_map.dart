@@ -4,6 +4,7 @@
 // on-device one-shot lookup and is drawn only, never sent anywhere.
 // See docs/ui/UI_SPEC.md 7.5.
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
@@ -37,11 +38,36 @@ const double neighbourhoodZoom = 14;
 /// Zoom used when focusing one bus: street detail around the marker.
 const double vehicleFocusZoom = 15;
 
-/// Minimum zoom for tappable stop markers. Only at the maximum street zoom
-/// does a 48 dp box span about 54 m at São Mateus latitude, so tapping the
-/// center of one stop in a 50 m pair cannot land inside its neighbor. Below
-/// max zoom stops stay visible but inert.
-const double stopTapMinZoom = mapMaxZoom;
+/// Minimum zoom for tappable stop markers: street zoom, where a rider can
+/// read the stop points around them. Below it the dots stay visible but
+/// inert, so a tap never opens a stop the rider cannot pick out.
+const double stopTapMinZoom = 15;
+
+/// Radius, in dp, around the tapped point where the nearest stop wins.
+/// Half of the 48 dp minimum touch target, so a tap anywhere inside the
+/// target of a dot opens that dot.
+const double stopTapRadiusDp = 24;
+
+/// Upper bound for the tap radius, in meters. A safety net for a wide
+/// zoom: the radius never grows past a few blocks.
+const double stopTapMaxRadiusM = 150;
+
+/// Earth circumference in meters, used to turn a zoom level into a ground
+/// resolution.
+const double earthCircumferenceM = 40075016.686;
+
+/// Diameter of the visible stop dot, in dp.
+const double stopDotDp = 14;
+
+/// Diameter of the ring around a tappable stop dot, in dp. The ring is the
+/// tap affordance: it shows the dot opens the stop sheet.
+const double stopDotRingDp = 22;
+
+/// Ground resolution at [lat] and [zoom], in meters per logical pixel.
+double metersPerDpAt(double lat, double zoom) {
+  final double rad = lat * math.pi / 180;
+  return earthCircumferenceM * math.cos(rad) / (256 * math.pow(2, zoom));
+}
 
 /// Route polyline casing width in dp, drawn under the coloured stroke.
 const double routeCasingDp = 8;
@@ -67,6 +93,7 @@ class LineMap extends StatefulWidget {
     this.returnRoutePoints = const <LatLng>[],
     this.stops = const <GlobalStop>[],
     this.onStopTap,
+    this.personalStopGlobal,
     this.dashedRoute = false,
     this.selectedKey,
     this.onVehicleTap,
@@ -99,14 +126,19 @@ class LineMap extends StatefulWidget {
   List<LatLng> get _effectiveRoutePoints => routePoints;
   List<LatLng> get _effectiveReturnRoutePoints => returnRoutePoints;
 
-  /// Every known global stop, drawn as small dots under the vehicles.
-  /// Tappable only at [stopTapMinZoom]; below it they stay visible but
-  /// inert so hundreds of hit boxes never overlap.
+  /// Every known global stop, drawn as dots under the vehicles. Tappable
+  /// from [stopTapMinZoom]; below it they stay visible but inert.
   final List<GlobalStop> stops;
 
-  /// Called when a street-zoom stop dot is tapped. When null the dots are
-  /// always decorative.
+  /// Called when a stop is picked on the map: a street-zoom tap on a dot
+  /// or the personal stop marker. When null the dots are always
+  /// decorative.
   final ValueChanged<GlobalStop>? onStopTap;
+
+  /// The global stop that carries the personal stop, null when the
+  /// personal stop is not on the global list. Resolved by the screen from
+  /// the opaque ids alone; the coordinates never leave the device.
+  final GlobalStop? personalStopGlobal;
 
   /// Draws the route dashed instead of solid.
   final bool dashedRoute;
@@ -227,9 +259,77 @@ class LineMapState extends State<LineMap> {
     }
   }
 
-  /// Enables the 48 dp stop targets only at street zoom. During a build
-  /// the rebuild is deferred; a direct camera move updates it immediately
-  /// so the next frame already has the right hit boxes.
+  /// Box of a stop marker: 48 dp while the dot is tappable, so the
+  /// semantics target keeps the 48 dp minimum, and the bare dot below.
+  double get _stopMarkerDp =>
+      widget.onStopTap != null && _stopTapsEnabled ? 48 : stopDotDp + 4;
+
+  /// Handler of the green personal stop marker. Null while the personal
+  /// stop has no global stop to open, so the marker stays decorative.
+  VoidCallback? get _personalStopTap {
+    final GlobalStop? personal = widget.personalStopGlobal;
+    final ValueChanged<GlobalStop>? onStopTap = widget.onStopTap;
+    if (personal == null || onStopTap == null) {
+      return null;
+    }
+    return () => onStopTap(personal);
+  }
+
+  /// Resolves a map tap to the stop under the finger. The nearest stop
+  /// inside the tap radius wins, so two stops 50 m apart never fight over
+  /// the same target. The personal stop wins when the tap lands on it, so
+  /// the green marker opens its own sheet.
+  void _onMapTap(TapPosition tapPosition, LatLng point) {
+    final ValueChanged<GlobalStop>? onStopTap = widget.onStopTap;
+    if (onStopTap == null || _map.camera.zoom < stopTapMinZoom) {
+      return;
+    }
+    final double radiusM = _stopTapRadiusM(point.latitude);
+    GlobalStop? nearest;
+    double nearestM = double.infinity;
+    for (final GlobalStop stop in widget.stops) {
+      final double d = geo.distM(
+        point.latitude,
+        point.longitude,
+        stop.lat,
+        stop.lng,
+      );
+      if (d <= radiusM && d < nearestM) {
+        nearest = stop;
+        nearestM = d;
+      }
+    }
+    final LatLng? personalPoint = widget.personalStop;
+    final GlobalStop? personal = widget.personalStopGlobal;
+    if (personal != null && personalPoint != null) {
+      final double personalM = geo.distM(
+        point.latitude,
+        point.longitude,
+        personalPoint.latitude,
+        personalPoint.longitude,
+      );
+      if (personalM <= radiusM && personalM <= nearestM) {
+        onStopTap(personal);
+        return;
+      }
+    }
+    if (nearest != null) {
+      onStopTap(nearest);
+    }
+  }
+
+  /// Tap radius in meters at [lat] for the current zoom: half of the
+  /// 48 dp minimum target, so a tap anywhere inside the target of a dot
+  /// opens that dot.
+  double _stopTapRadiusM(double lat) {
+    final double metersPerDp = metersPerDpAt(lat, _map.camera.zoom);
+    return math.min(stopTapRadiusDp * metersPerDp, stopTapMaxRadiusM);
+  }
+
+  /// Enables the stop dot affordance and the stop semantics only at
+  /// street zoom. During a build the rebuild is deferred; a direct camera
+  /// move updates it immediately so the next frame already has the right
+  /// hit boxes.
   void _updateStopTaps(bool enabled) {
     if (enabled == _stopTapsEnabled) {
       return;
@@ -397,6 +497,7 @@ class LineMapState extends State<LineMap> {
                 maxZoom: mapMaxZoom,
                 cameraConstraint: CameraConstraint.contain(bounds: mapBounds),
                 backgroundColor: colors.surface,
+                onTap: _onMapTap,
                 onPositionChanged: (MapCamera camera, bool hasGesture) {
                   _updateStopTaps(camera.zoom >= stopTapMinZoom);
                   if (hasGesture) {
@@ -466,12 +567,8 @@ class LineMapState extends State<LineMap> {
                         Marker(
                           key: ValueKey<String>('stop-${stop.id}'),
                           point: LatLng(stop.lat, stop.lng),
-                          width: widget.onStopTap != null && _stopTapsEnabled
-                              ? 48
-                              : 16,
-                          height: widget.onStopTap != null && _stopTapsEnabled
-                              ? 48
-                              : 16,
+                          width: _stopMarkerDp,
+                          height: _stopMarkerDp,
                           child: _StopDot(
                             name: stop.name,
                             onTap: widget.onStopTap != null && _stopTapsEnabled
@@ -491,7 +588,10 @@ class LineMapState extends State<LineMap> {
                         point: widget.personalStop!,
                         width: markerHitDp,
                         height: markerHitDp,
-                        child: _MyStopMarker(label: widget.personalStopLabel),
+                        child: _MyStopMarker(
+                          label: widget.personalStopLabel,
+                          onTap: _personalStopTap,
+                        ),
                       ),
                     for (final VehicleVM v in widget.vehicles.take(maxMarkers))
                       Marker(
@@ -643,12 +743,13 @@ class _ViewerDot extends StatelessWidget {
   }
 }
 
-/// Bus stop dot: small muted circle with a surface ring. Never a bus
-/// glyph and never pulsing, so it cannot read as a vehicle. Names come
-/// from survey or OSM data, never invented. Tappable at the maximum street
-/// zoom to open the stop sheet; below it stays a decorative, non-semantic
-/// dot. Reports still use the user's coarse area, not a manually chosen
-/// stop (D83).
+/// Bus stop dot: a muted circle with a surface ring. Never a bus glyph
+/// and never pulsing, so it cannot read as a vehicle. Names come from
+/// survey or OSM data, never invented. Tappable from street zoom to open
+/// the stop sheet; below it stays a decorative, non-semantic dot. The
+/// pointer target lives on the map, so the nearest stop inside the tap
+/// radius wins instead of overlapping hit boxes. Reports still use the
+/// user's coarse area, not a manually chosen stop (D83).
 class _StopDot extends StatelessWidget {
   /// Creates a stop dot with the posted [name], if mapped.
   const _StopDot({this.name, this.onTap});
@@ -667,8 +768,8 @@ class _StopDot extends StatelessWidget {
         : UiStrings.stopLabel(name!);
     final Widget dot = Center(
       child: Container(
-        width: 10,
-        height: 10,
+        width: stopDotDp,
+        height: stopDotDp,
         decoration: BoxDecoration(
           color: colors.inkMuted,
           shape: BoxShape.circle,
@@ -679,15 +780,29 @@ class _StopDot extends StatelessWidget {
     if (onTap == null) {
       return ExcludeSemantics(child: dot);
     }
+    // The ring is the tap affordance: it shows the dot opens the stop
+    // sheet. The pointer target lives on the map, so the nearest stop
+    // inside the tap radius wins and neighbours never overlap.
+    final Widget target = Center(
+      child: Container(
+        width: stopDotRingDp,
+        height: stopDotRingDp,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          border: Border.all(
+            color: colors.inkMuted.withValues(alpha: 0.35),
+            width: 1.5,
+          ),
+        ),
+        child: dot,
+      ),
+    );
     return Semantics(
       container: true,
       button: true,
       label: label,
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: onTap,
-        child: SizedBox.expand(child: dot),
-      ),
+      onTap: onTap,
+      child: target,
     );
   }
 }
@@ -695,42 +810,57 @@ class _StopDot extends StatelessWidget {
 /// Personal stop marker: a 26 dp primary circle with a surface ring and a
 /// white inner dot. Deliberately unlike a vehicle marker (no glyph, no
 /// pulse) so it never reads as a bus. Drawn only when the rider picks a
-/// stop; never animated.
+/// stop; never animated. Opens the stop sheet of the global stop that
+/// carries it, the same sheet any other dot opens.
 class _MyStopMarker extends StatelessWidget {
   /// Creates the personal stop marker.
-  const _MyStopMarker({this.label});
+  const _MyStopMarker({this.label, this.onTap});
 
   /// Semantics label, e.g. the distance sentence.
   final String? label;
 
+  /// Handler that opens the stop sheet of the personal stop. Null while
+  /// the personal stop has no global stop to open.
+  final VoidCallback? onTap;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
-    return Semantics(
-      label: label ?? UiStrings.myStopTitle,
-      excludeSemantics: true,
-      child: Center(
-        child: Container(
-          width: 26,
-          height: 26,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: colors.primary,
-            shape: BoxShape.circle,
-            border: Border.all(color: colors.surface, width: 3),
-          ),
-          child: SizedBox(
-            width: 8,
-            height: 8,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: colors.onPrimary,
-                shape: BoxShape.circle,
-              ),
+    final Widget marker = Center(
+      child: Container(
+        width: 26,
+        height: 26,
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: colors.primary,
+          shape: BoxShape.circle,
+          border: Border.all(color: colors.surface, width: 3),
+        ),
+        child: SizedBox(
+          width: 8,
+          height: 8,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: colors.onPrimary,
+              shape: BoxShape.circle,
             ),
           ),
         ),
       ),
+    );
+    if (onTap == null) {
+      return Semantics(
+        label: label ?? UiStrings.myStopTitle,
+        excludeSemantics: true,
+        child: marker,
+      );
+    }
+    return Semantics(
+      container: true,
+      button: true,
+      label: label ?? UiStrings.myStopTitle,
+      onTap: onTap,
+      child: marker,
     );
   }
 }

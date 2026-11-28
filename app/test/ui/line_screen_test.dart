@@ -16,6 +16,7 @@ import 'package:pontual/data/api/dto.dart';
 import 'package:pontual/data/realtime/vehicle_repository.dart';
 import 'package:pontual/data/static_data/static_data.dart';
 import 'package:pontual/domain/learning/global_stop.dart';
+import 'package:pontual/domain/learning/learned_stop.dart';
 import 'package:pontual/features/map/tile_source.dart';
 import 'package:pontual/ui/adapters/now_clock.dart';
 import 'package:pontual/ui/adapters/vehicles_adapter.dart';
@@ -241,6 +242,17 @@ class _ReadyFixController extends ViewerFixController {
   );
 }
 
+/// Fix controller with a fresh fix, so the learned stop is not stale.
+class _FreshFixController extends ViewerFixController {
+  @override
+  ViewerFixState build() => ViewerFixState(
+    status: ViewerFixStatus.ready,
+    position: const LatLng(-18.72, -39.85),
+    accuracyM: 10,
+    at: DateTime.now(),
+  );
+}
+
 /// App with the line screen and the page observer attached, for route tests.
 Widget routeApp(VehicleRepository repo) {
   return ProviderScope(
@@ -436,6 +448,73 @@ void main() {
     expect(dot, findsOneWidget);
     expect(tester.getSemantics(dot).flagsCollection.isButton, isTrue);
     await tester.tap(dot);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.byType(StopSheet), findsOneWidget);
+  });
+
+  testWidgets('the personal stop opens the stop sheet', (
+    WidgetTester tester,
+  ) async {
+    await _useCompactView(tester);
+    const GlobalStop global = GlobalStop(
+      id: 'global-1',
+      lat: -18.72,
+      lng: -39.85,
+      name: 'Ponto A',
+      lines: <StopLineRef>[
+        StopLineRef(lineId: 7, direction: 0, stopId: 'stop-a'),
+      ],
+    );
+    const LearnedStop learned = LearnedStop(
+      id: 'stop-a',
+      ordinal: 0,
+      lat: -18.72,
+      lng: -39.85,
+      radiusM: 30,
+      passes: 5,
+    );
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          ...overridesFor(
+            const <StaticLine>[pilotLine],
+            const <int, List<ClientVehicle>>{7: <ClientVehicle>[]},
+            stops: const <GlobalStop>[global],
+          ),
+          viewerFixProvider.overrideWith(() => _FreshFixController()),
+          learnedStopsProvider(7).overrideWith(
+            (Ref ref) async => const LearnedStopsResult(
+              direction: 0,
+              stops: <LearnedStop>[learned],
+              fallback: false,
+            ),
+          ),
+          stopArrivalsProvider('global-1')
+              .overrideWith((Ref ref) async => null),
+        ],
+        child: const MaterialApp(home: LineScreen(lineKey: 'seven')),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // The learned stop of the line resolves to the global stop that
+    // carries it, so the green marker has a sheet to open.
+    final LineMap map = tester.widget<LineMap>(find.byType(LineMap));
+    expect(map.personalStop, isNotNull);
+    expect(map.personalStopGlobal?.id, 'global-1');
+
+    final LineMapState state = tester.state(find.byType(LineMap));
+    state.mapController.move(const LatLng(-18.72, -39.85), stopTapMinZoom);
+    await tester.pump();
+    await tester.pump();
+
+    // The marker itself has no pointer target: the map resolves the tap
+    // to the nearest stop, and the personal stop wins.
+    await tester.tapAt(
+      tester.getCenter(find.byKey(const ValueKey<String>('my-stop-marker'))),
+    );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 350));
     expect(find.byType(StopSheet), findsOneWidget);
