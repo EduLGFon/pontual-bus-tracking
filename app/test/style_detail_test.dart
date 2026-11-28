@@ -5,7 +5,6 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 
-const String _glyphBase = 'https://pontual.spotnik.space';
 const int _maxStyleBytes = 20 * 1024;
 
 Map<String, dynamic> _layer(Map<String, dynamic> style, String id) {
@@ -101,15 +100,10 @@ void main() {
       expect(layout['text-allow-overlap'], isFalse);
     });
 
-    test('$path uses only own-host glyph URLs', () {
-      expect(style['glyphs'], '$_glyphBase/maps/fonts/{fontstack}/{range}.pbf');
-      for (final Match url in RegExp(r'https?://[^\s"\\]+').allMatches(text)) {
-        expect(
-          url.group(0),
-          startsWith('$_glyphBase/'),
-          reason: 'unexpected URL in $path',
-        );
-      }
+    test('$path uses relative glyphs and no absolute URLs', () {
+      expect(style['glyphs'], 'fonts/{fontstack}/{range}.pbf');
+      expect(text, isNot(contains('http://')), reason: path);
+      expect(text, isNot(contains('https://')), reason: path);
     });
   }
 }

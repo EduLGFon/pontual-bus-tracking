@@ -4,9 +4,9 @@
   "metadata": {
     "pontual:schema": "protomaps-basemap-v4",
     "pontual:licenses": "Map data (c) OpenStreetMap contributors (ODbL). Style: CC0, no third-party hosts.",
-    "pontual:glyphs-note": "Offline labels need the Noto Sans PBF glyph files hosted with the map archive at maps/fonts/{fontstack}/{range}.pbf on our own host; never a third-party glyph host."
+    "pontual:glyphs-note": "The renderer resolves the relative glyph template against the configured map host; glyph files must be hosted with the archive, never on a third-party host."
   },
-  "glyphs": "https://pontual.spotnik.space/maps/fonts/{fontstack}/{range}.pbf",
+  "glyphs": "fonts/{fontstack}/{range}.pbf",
   "sources": {
     "protomaps": {
       "type": "vector",
