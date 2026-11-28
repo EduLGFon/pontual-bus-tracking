@@ -80,7 +80,7 @@ class Map3dView extends StatefulWidget {
 
 class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   MapController? _controller;
-  late Future<MapStyle> _styleFuture;
+  Future<MapStyle>? _styleFuture;
   Brightness _brightness = Brightness.light;
   bool _notifiedUnavailable = false;
   bool _tilted = false;
@@ -90,9 +90,8 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   @override
   void initState() {
     super.initState();
-    _brightness = widget.tileStyleBrightness ?? Theme.of(context).brightness;
+    _brightness = widget.tileStyleBrightness ?? Brightness.light;
     _mapDark = _brightness == Brightness.dark;
-    _styleFuture = loadMap3dStyle(_brightness);
   }
 
   @override
@@ -100,8 +99,9 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     super.didChangeDependencies();
     final Brightness b =
         widget.tileStyleBrightness ?? Theme.of(context).brightness;
-    if (b != _brightness) {
+    if (_styleFuture == null || b != _brightness) {
       _brightness = b;
+      _mapDark = b == Brightness.dark;
       _styleFuture = loadMap3dStyle(b);
     }
   }
@@ -304,7 +304,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   Widget build(BuildContext context) {
     final Animation<double>? pulseAnim = LivePulseScope.maybeOf(context);
     return FutureBuilder<MapStyle>(
-      future: _styleFuture,
+      future: _styleFuture!,
       builder: (BuildContext context, AsyncSnapshot<MapStyle> snapshot) {
         if (snapshot.hasError) {
           _notifyUnavailable();
