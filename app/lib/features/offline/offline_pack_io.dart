@@ -1,0 +1,343 @@
+// Native downloader for the optional offline PMTiles pack.
+// dart:io and package:http only: no isolate, timer, polling or wake lock.
+import 'dart:async';
+import 'dart:io';
+
+import 'package:http/http.dart' as http;
+import 'package:pontual/features/map3d/offline_archive.dart'
+    show
+        hasPmtilesMagic,
+        offlineArchiveDirectory,
+        offlineArchiveFileName,
+        offlineArchiveRemoteUrl;
+
+import 'offline_pack_state.dart';
+
+/// Creates the platform backend for native builds.
+OfflinePackBackend createOfflinePackBackend({
+  http.Client? client,
+  OfflinePackDirectory? directory,
+  String url = offlineArchiveRemoteUrl,
+  int expectedBytes = offlineArchiveExpectedBytes,
+}) {
+  return NativeOfflinePackBackend(
+    client: client,
+    directory: directory,
+    url: url,
+    expectedBytes: expectedBytes,
+  );
+}
+
+/// Streams the archive to `<archive>.part`, then promotes it atomically.
+class NativeOfflinePackBackend implements OfflinePackBackend {
+  /// Creates a backend. An injected [client] or [directory] keeps tests free
+  /// of real network calls and path_provider plugins.
+  NativeOfflinePackBackend({
+    http.Client? client,
+    this.directory,
+    this.url = offlineArchiveRemoteUrl,
+    this.expectedBytes = offlineArchiveExpectedBytes,
+  }) : _client = client ?? http.Client(),
+       _ownsClient = client == null;
+
+  /// Injected directory override, used by tests instead of path_provider.
+  final OfflinePackDirectory? directory;
+  final http.Client _client;
+  final bool _ownsClient;
+  StreamSubscription<List<int>>? _httpSubscription;
+  Completer<void>? _activeDone;
+  bool _cancelled = false;
+  bool _disposed = false;
+
+  /// Remote archive URL.
+  final String url;
+
+  /// Expected byte length of a complete archive.
+  final int expectedBytes;
+
+  @override
+  bool get isSupported => true;
+
+  @override
+  Future<OfflinePackState> refresh() async {
+    final Directory? dir = await _resolveDirectory();
+    if (dir == null) return _error('Map storage unavailable');
+    final File file = File(_filePath(dir));
+    try {
+      final int length = file.lengthSync();
+      if (length <= 0 || !_hasMagic(file)) {
+        return const OfflinePackState();
+      }
+      return OfflinePackState(
+        status: OfflinePackStatus.ready,
+        bytesReceived: length,
+        totalBytes: length,
+      );
+    } catch (e) {
+      return _error(_message(e));
+    }
+  }
+
+  @override
+  Future<void> start(void Function(OfflinePackState) emit) async {
+    if (_disposed) return;
+    cancel();
+    _cancelled = false;
+    final Directory? dir = await _resolveDirectory();
+    if (dir == null) {
+      emit(_error('Map storage unavailable'));
+      return;
+    }
+    final File finalFile = File(_filePath(dir));
+    final File part = File('${finalFile.path}.part');
+    final int offset = _resumableOffset(part);
+    final ({http.StreamedResponse response, int startAt, int total})? opened =
+        await _open(offset, emit);
+    if (opened == null) return;
+    await _pump(
+      opened.response,
+      part,
+      finalFile,
+      opened.startAt,
+      opened.total,
+      emit,
+    );
+  }
+
+  @override
+  void cancel() {
+    _cancelled = true;
+    final StreamSubscription<List<int>>? sub = _httpSubscription;
+    _httpSubscription = null;
+    if (sub != null) unawaited(sub.cancel());
+    final Completer<void>? done = _activeDone;
+    _activeDone = null;
+    if (done != null && !done.isCompleted) done.complete();
+  }
+
+  @override
+  Future<OfflinePackState> delete() async {
+    cancel();
+    final Directory? dir = await _resolveDirectory();
+    if (dir == null) return _error('Map storage unavailable');
+    final File finalFile = File(_filePath(dir));
+    final File part = File('${finalFile.path}.part');
+    try {
+      if (part.existsSync()) await part.delete();
+      if (finalFile.existsSync()) await finalFile.delete();
+    } catch (e) {
+      return _error(_message(e));
+    }
+    return const OfflinePackState();
+  }
+
+  @override
+  void dispose() {
+    cancel();
+    _disposed = true;
+    if (_ownsClient) _client.close();
+  }
+
+  Future<Directory?> _resolveDirectory() async {
+    final OfflinePackDirectory? injected = directory;
+    if (injected != null) return Directory(injected.path);
+    return offlineArchiveDirectory();
+  }
+
+  String _filePath(Directory dir) =>
+      '${dir.path}${Platform.pathSeparator}$offlineArchiveFileName';
+
+  /// Leaves a usable `.part` for resume; drops oversized or corrupt data.
+  int _resumableOffset(File part) {
+    try {
+      if (!part.existsSync()) return 0;
+      final int size = part.lengthSync();
+      if (size > 0 && size < expectedBytes) return size;
+      part.deleteSync();
+    } catch (_) {
+      // A fresh write with FileMode.write truncates the file anyway.
+    }
+    return 0;
+  }
+
+  Future<({http.StreamedResponse response, int startAt, int total})?> _open(
+    int offset,
+    void Function(OfflinePackState) emit,
+  ) async {
+    final http.Request request = http.Request('GET', Uri.parse(url));
+    if (offset > 0) request.headers['Range'] = 'bytes=$offset-';
+    final http.StreamedResponse response;
+    try {
+      response = await _client.send(request);
+    } catch (e) {
+      emit(_error(_message(e)));
+      return null;
+    }
+    if (_cancelled) {
+      await response.stream.drain<void>();
+      return null;
+    }
+    if (response.statusCode != 200 && response.statusCode != 206) {
+      await response.stream.drain<void>();
+      emit(_error('Download failed (HTTP ${response.statusCode})'));
+      return null;
+    }
+    // A 200 ignores our Range: discard the partial bytes and start over.
+    final int startAt = response.statusCode == 206 ? offset : 0;
+    return (
+      response: response,
+      startAt: startAt,
+      total: _totalOf(response, startAt),
+    );
+  }
+
+  Future<void> _pump(
+    http.StreamedResponse response,
+    File part,
+    File finalFile,
+    int startAt,
+    int total,
+    void Function(OfflinePackState) emit,
+  ) async {
+    final RandomAccessFile sink;
+    try {
+      sink = part.openSync(
+        mode: startAt > 0 ? FileMode.writeOnlyAppend : FileMode.write,
+      );
+    } catch (e) {
+      await response.stream.drain<void>();
+      emit(_error(_message(e)));
+      return;
+    }
+    int received = startAt;
+    Object? failure;
+    final Completer<void> done = Completer<void>();
+    void finish() {
+      if (!done.isCompleted) done.complete();
+    }
+
+    _activeDone = done;
+    emit(
+      OfflinePackState(
+        status: OfflinePackStatus.downloading,
+        bytesReceived: received,
+        totalBytes: total,
+      ),
+    );
+    final StreamSubscription<List<int>> sub = response.stream.listen(
+      (List<int> chunk) {
+        if (_cancelled) return;
+        try {
+          sink.writeFromSync(chunk);
+          received += chunk.length;
+          emit(
+            OfflinePackState(
+              status: OfflinePackStatus.downloading,
+              bytesReceived: received,
+              totalBytes: total,
+            ),
+          );
+        } catch (e) {
+          failure = e;
+          finish();
+        }
+      },
+      onError: (Object e, StackTrace stack) {
+        failure = e;
+        finish();
+      },
+      onDone: finish,
+      cancelOnError: true,
+    );
+    _httpSubscription = sub;
+    await done.future;
+    _httpSubscription = null;
+    _activeDone = null;
+    await sub.cancel();
+    sink.closeSync();
+    if (_cancelled) return;
+    if (failure != null) {
+      final Object reason = failure!;
+      emit(_error(_message(reason)));
+      return;
+    }
+    await _promote(part, finalFile, emit);
+  }
+
+  Future<void> _promote(
+    File part,
+    File finalFile,
+    void Function(OfflinePackState) emit,
+  ) async {
+    final int size;
+    try {
+      size = part.lengthSync();
+    } catch (e) {
+      emit(_error(_message(e)));
+      return;
+    }
+    if (size != expectedBytes) {
+      emit(_error('Archive size mismatch: $size/$expectedBytes bytes'));
+      return;
+    }
+    if (!_hasMagic(part)) {
+      emit(_error('Invalid PMTiles archive'));
+      return;
+    }
+    try {
+      if (finalFile.existsSync()) await finalFile.delete();
+      await part.rename(finalFile.path);
+    } catch (e) {
+      emit(_error(_message(e)));
+      return;
+    }
+    emit(
+      OfflinePackState(
+        status: OfflinePackStatus.ready,
+        bytesReceived: size,
+        totalBytes: size,
+      ),
+    );
+  }
+
+  bool _hasMagic(File file) {
+    final RandomAccessFile handle = file.openSync(mode: FileMode.read);
+    try {
+      return hasPmtilesMagic(handle.readSync(7));
+    } finally {
+      handle.closeSync();
+    }
+  }
+
+  int _totalOf(http.StreamedResponse response, int offset) {
+    final String? range = _header(response.headers, 'content-range');
+    if (range != null) {
+      final int? total = int.tryParse(range.split('/').last.trim());
+      if (total != null && total > 0) return total;
+    }
+    final String? length = _header(response.headers, 'content-length');
+    if (length != null) {
+      final int? parsed = int.tryParse(length);
+      if (parsed != null && parsed > 0) return parsed + offset;
+    }
+    return expectedBytes;
+  }
+
+  String? _header(Map<String, String> headers, String name) {
+    final String? direct = headers[name];
+    if (direct != null) return direct;
+    for (final MapEntry<String, String> entry in headers.entries) {
+      if (entry.key.toLowerCase() == name) return entry.value;
+    }
+    return null;
+  }
+
+  OfflinePackState _error(String message) {
+    return OfflinePackState(
+      status: OfflinePackStatus.error,
+      errorMessage: message,
+    );
+  }
+
+  String _message(Object error) => error is String ? error : error.toString();
+}
