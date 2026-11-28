@@ -298,6 +298,67 @@ void main() {
       expect(messages, contains('next'));
     });
 
+    test('clearPersisted drops pending records from failed writes', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      Log.clearForTest();
+      final _FlakyPrefs prefs = _FlakyPrefs(
+        await SharedPreferences.getInstance(),
+      );
+      Log.setPrefsProviderForTest(() async => prefs);
+
+      prefs.failSetStringList = true;
+      Log.w('before-clear');
+      await Log.flushPersistForTest();
+      expect(prefs.store['diag_logs_v1'], isNull);
+
+      await Log.clearPersisted();
+      expect(prefs.store['diag_logs_v1'], isNull);
+
+      prefs.failSetStringList = false;
+      Log.w('after-clear');
+      await Log.flushPersistForTest();
+      final List<String> raw = prefs.store['diag_logs_v1']! as List<String>;
+      final List<String> messages = raw
+          .map(
+            (String s) =>
+                (jsonDecode(s) as Map<String, dynamic>)['m'] as String,
+          )
+          .toList();
+      expect(messages, <String>['after-clear']);
+    });
+
+    test('clearPersistedUpTo drops pending records', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'diag_logs_v1': <String>[
+          jsonEncode(<String, dynamic>{'l': 'w', 'm': 'uploaded'}),
+        ],
+      });
+      Log.clearForTest();
+      final _FlakyPrefs prefs = _FlakyPrefs(
+        await SharedPreferences.getInstance(),
+      );
+      Log.setPrefsProviderForTest(() async => prefs);
+
+      prefs.failSetStringList = true;
+      Log.w('pending');
+      await Log.flushPersistForTest();
+
+      await Log.clearPersistedUpTo(1);
+      expect(prefs.store['diag_logs_v1'], isNull);
+
+      prefs.failSetStringList = false;
+      Log.w('kept');
+      await Log.flushPersistForTest();
+      final List<String> raw = prefs.store['diag_logs_v1']! as List<String>;
+      final List<String> messages = raw
+          .map(
+            (String s) =>
+                (jsonDecode(s) as Map<String, dynamic>)['m'] as String,
+          )
+          .toList();
+      expect(messages, <String>['kept']);
+    });
+
     test('readPersisted skips malformed records', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{
         'diag_logs_v1': <String>[

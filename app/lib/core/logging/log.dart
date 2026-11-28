@@ -137,6 +137,9 @@ class Log {
     final Completer<void> done = Completer<void>();
     _persistChain = _persistChain
         .then((_) async {
+          // SECURITY: drop pending records inside the chain so a later
+          // persist cannot re-write data from before an opt-out clear.
+          _pendingPersist.clear();
           try {
             final SharedPreferences prefs = await _prefsProvider();
             await prefs.remove(_persistKey);
@@ -149,12 +152,16 @@ class Log {
   }
 
   /// Removes only the first [count] persisted records, keeping any appended
-  /// since the snapshot was taken (cap 500 stays).
+  /// since the snapshot was taken (cap 500 stays). Pending writes from
+  /// failed persists are dropped conservatively with this clear.
   static Future<void> clearPersistedUpTo(int count) async {
     if (count <= 0) return;
     final Completer<void> done = Completer<void>();
     _persistChain = _persistChain
         .then((_) async {
+          // Conservative: any pending record from before this clear is
+          // dropped with the uploaded slice; see clearPersisted().
+          _pendingPersist.clear();
           try {
             final SharedPreferences prefs = await _prefsProvider();
             final List<String> raw =
