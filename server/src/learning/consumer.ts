@@ -3,6 +3,7 @@
 // de-identified aggregates that are flushed to PostgreSQL periodically.
 // See docs/data-learning.md sections 3-5.
 import { decodePolyline, distM, encodePolyline } from "../domain/geo.ts";
+import { saoPauloDayOfWeek, saoPauloMinuteOfDay } from "../domain/passages.ts";
 import {
   recordLearningDirectionAssigned,
   recordLearningFlush,
@@ -46,11 +47,6 @@ export interface ConsumerDeps {
   now: () => number;
   // consent version lookup for a device is done by caller; consumer
   // receives it via handleTripStart's consentVersion.
-}
-
-function dayOfWeek(ms: number, tzOffsetHours = -3): number {
-  const d = new Date(ms + tzOffsetHours * 3600 * 1000);
-  return d.getUTCDay();
 }
 
 function hourBucket(ms: number, tzOffsetHours = -3): number {
@@ -456,7 +452,7 @@ export class LearningConsumer {
       dwellBins.push({
         stopId: stop.cluster.id,
         hourBucket: hourBucket(d.startMs),
-        dayOfWeek: dayOfWeek(d.startMs),
+        dayOfWeek: saoPauloDayOfWeek(d.startMs),
         binS: quantizeS((d.endMs - d.startMs) / 1000),
       });
       hits.push({ stop, startMs: d.startMs, endMs: d.endMs });
@@ -483,11 +479,21 @@ export class LearningConsumer {
         fromStop: from.stop.cluster.id,
         toStop: to.stop.cluster.id,
         hourBucket: hourBucket(to.startMs),
-        dayOfWeek: dayOfWeek(to.startMs),
+        dayOfWeek: saoPauloDayOfWeek(to.startMs),
         binS: quantizeS(travelS),
       });
     }
-    return { stops: [...working.values()], dwellBins, travelBins };
+    // One passage per deduplicated visit, stamped with the dwell start in
+    // Sao Paulo wall-clock time. Consecutive dwells at the same stop are one
+    // visit, so a bus waiting through several dwell windows contributes once.
+    const passages: PassageVisit[] = ordered.map((h) => ({
+      lineId: work.lineId,
+      direction,
+      stopId: h.stop.cluster.id,
+      dayOfWeek: saoPauloDayOfWeek(h.startMs),
+      minuteOfDay: saoPauloMinuteOfDay(h.startMs),
+    }));
+    return { stops: [...working.values()], dwellBins, travelBins, passages };
   }
 
   /**
@@ -497,7 +503,7 @@ export class LearningConsumer {
   private async persistStopAggregates(
     aggregates: StopAggregates,
   ): Promise<void> {
-    const { stops, dwellBins, travelBins } = aggregates;
+    const { stops, dwellBins, travelBins, passages } = aggregates;
     const stopsById = new Map<string, WorkingStop>();
     for (const w of stops) stopsById.set(w.cluster.id, w);
 
@@ -524,6 +530,17 @@ export class LearningConsumer {
             bin_s
           ) do update set
             sample_count = learning_travel_bins.sample_count + 1
+        `;
+      }
+      for (const p of passages) {
+        await tx`
+          insert into learning_passage_bins
+            (line_id, direction, stop_id, day_of_week, minute_of_day,
+             sample_count)
+          values (${p.lineId}, ${p.direction}, ${p.stopId}, ${p.dayOfWeek},
+            ${p.minuteOfDay}, 1)
+          on conflict (stop_id, day_of_week, minute_of_day) do update set
+            sample_count = learning_passage_bins.sample_count + 1
         `;
       }
       for (const k of uniqueDwellKeys(dwellBins)) {
@@ -1202,6 +1219,30 @@ export class LearningConsumer {
     }));
   }
 
+  /**
+   * Aggregate passage-minute histogram for one learned stop and weekday.
+   * Returns only minute/sample pairs: no stop id, no trip and no coordinate
+   * leaves this layer. Empty when learning is off or the stop has no history.
+   */
+  async passageBins(
+    stopId: string,
+    dayOfWeek: number,
+  ): Promise<Array<{ minute: number; samples: number }>> {
+    if (!this.config.enabled) return [];
+    const rows = await this.deps.sql`
+      select minute_of_day, sample_count
+      from learning_passage_bins
+      where stop_id = ${stopId} and day_of_week = ${dayOfWeek}
+      order by minute_of_day asc
+    `;
+    return (rows as unknown as Array<
+      { minute_of_day: number; sample_count: number }
+    >).map((r) => ({
+      minute: r.minute_of_day,
+      samples: r.sample_count,
+    }));
+  }
+
   async allLearnedRoutes(): Promise<
     Array<{
       lineId: number;
@@ -1458,6 +1499,16 @@ interface StopAggregates {
   stops: WorkingStop[];
   dwellBins: DwellBin[];
   travelBins: TravelBin[];
+  passages: PassageVisit[];
+}
+
+/** One deduplicated stop visit, reduced to its local wall-clock minute. */
+interface PassageVisit {
+  lineId: number;
+  direction: number;
+  stopId: string;
+  dayOfWeek: number;
+  minuteOfDay: number;
 }
 
 interface DwellKey {
