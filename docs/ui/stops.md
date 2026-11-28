@@ -111,7 +111,7 @@ No test result is claimed by this document.
   live vehicle coverage and learned route geometry; `fallback_distance` is a
   straight-line estimate with low confidence.
 - The global stop list can be large. Stops stay visible at city zoom but are
-  only tappable at map max zoom 17 (`mapMaxZoom`); 48 dp hit boxes overlap at
+  tappable at zoom 15+ by nearest stop within 24 dp (48 dp target); below that zoom the dots stay visible but non-tappable at
   lower zoom.
 - The merged stop id is the smallest member stop id. It is stable while
   membership is unchanged but can change when stops merge or split.
