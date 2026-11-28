@@ -12,7 +12,11 @@ import { LearningConsumer } from "./learning/consumer.ts";
 import { loadLearningConfig } from "./learning/config.ts";
 import { defaultLearningConfig } from "./learning/types.ts";
 import { setLogLevel } from "./observability/log.ts";
-import { snapshot } from "./observability/metrics.ts";
+import {
+  recordPublishLag,
+  recordWsBroadcastDuration,
+  snapshot,
+} from "./observability/metrics.ts";
 import { pruneLimiters } from "./security/rateLimit.ts";
 import { createStore } from "./state/store.ts";
 import { snapshotRows } from "./state/snapshots.ts";
@@ -114,6 +118,24 @@ if (config.testEasyPublish) {
   );
 }
 
+function newestFixAtMs(lineId: number): number | null {
+  let newest: number | null = null;
+  for (const trip of store.trips.values()) {
+    if (trip.lineId !== lineId) continue;
+    if (
+      trip.lastSeenAtMs !== null &&
+      (newest === null || trip.lastSeenAtMs > newest)
+    ) {
+      newest = trip.lastSeenAtMs;
+    }
+  }
+  for (const vehicle of store.vehicles.values()) {
+    if (vehicle.lineId !== lineId) continue;
+    if (newest === null || vehicle.fixAtMs > newest) newest = vehicle.fixAtMs;
+  }
+  return newest;
+}
+
 function broadcastLine(lineId: number): void {
   const nowMs = Date.now();
   let payload: string;
@@ -138,7 +160,11 @@ function broadcastLine(lineId: number): void {
     );
     return;
   }
+  const fixAt = newestFixAtMs(lineId);
+  const start = Date.now();
   hub.broadcast(lineId, payload);
+  recordWsBroadcastDuration(Date.now() - start);
+  if (fixAt !== null) recordPublishLag(nowMs - fixAt);
 }
 
 const app = buildApp({
