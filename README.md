@@ -9,6 +9,11 @@ Independent, non-official crowd-sourced bus tracker for Sao Mateus, ES, Brazil. 
 - Decisions: `DECISIONS.md`
 - Principles: `PRINCIPLES.md`
 
+## Features (alpha)
+
+- Stop sheet: fixed terminal departures, live predicted arrivals, and a weekday-specific historical passage list (`Historico`) when at least 2 samples exist; today/tomorrow clocks for learned and fallback estimates.
+- Timetable: non-scrolling hour rail with content-sized minute chips and next-hour auto-reveal.
+- Map stops: 14 dp dots with a 22 dp ring, nearest-stop tap at zoom 15+, and a tappable personal stop resolving to the merged global stop.
 ## Layout
 
 - `app/` - Flutter client (Android + Web/PWA).
