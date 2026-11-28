@@ -322,11 +322,15 @@ export function buildReadRoutes(deps: ReadDeps): Hono<Vars> {
       // no bus running still shows when it usually passes here. Today's
       // histogram wins; the day=1 fallback uses tomorrow's weekday, never
       // today's leftover clusters. Aggregates below two samples stay hidden.
+      // Both weekdays come from one query; the pure clustering keeps its
+      // today-then-tomorrow semantics.
       const tomorrowDayOfWeek = (dayOfWeek + 1) % 7;
-      const [todayBins, tomorrowBins] = await Promise.all([
-        learning.passageBins(chosen.id, dayOfWeek),
-        learning.passageBins(chosen.id, tomorrowDayOfWeek),
+      const binsByDay = await learning.passageBins(chosen.id, [
+        dayOfWeek,
+        tomorrowDayOfWeek,
       ]);
+      const todayBins = binsByDay.get(dayOfWeek) ?? [];
+      const tomorrowBins = binsByDay.get(tomorrowDayOfWeek) ?? [];
       const next = nextTypicalPassage(todayBins, tomorrowBins, nowMinute);
       if (next) {
         hist.push({

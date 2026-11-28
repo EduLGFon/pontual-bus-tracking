@@ -1,6 +1,6 @@
 // Pure typical-passage clustering for the historical stop arrivals read model.
 // Inputs are aggregate minute-of-day histograms in America/Sao_Paulo: no
-// device, trip, vehicle or coordinate data. See ARCHITECTURE.md 6.5 and D124.
+// device, trip, vehicle or coordinate data. See ARCHITECTURE.md 6.5 and D143.
 
 /** America/Sao_Paulo is UTC-3 with no DST since 2019. */
 const SAO_PAULO_OFFSET_MS = -3 * 60 * 60 * 1000;

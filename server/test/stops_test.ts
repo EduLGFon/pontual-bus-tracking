@@ -58,7 +58,10 @@ type FakePassageBin = { minute: number; samples: number };
 
 type FakePassageSource =
   | Map<string, FakePassageBin[]>
-  | ((stopId: string, dow: number) => FakePassageBin[]);
+  | ((
+    stopId: string,
+    dows: readonly number[],
+  ) => Map<number, FakePassageBin[]>);
 
 type FakeOptions = {
   enabled?: boolean;
@@ -107,7 +110,16 @@ function makeFakeLearning(opts: FakeOptions = {}) {
   const passages = opts.passages ?? new Map<string, FakePassageBin[]>();
   const passageFor = typeof passages === "function"
     ? passages
-    : (stopId: string, dow: number) => passages.get(`${stopId}:${dow}`) ?? [];
+    : (stopId: string, dows: readonly number[]) => {
+      const out = new Map<number, FakePassageBin[]>();
+      for (const dow of dows) {
+        out.set(
+          dow,
+          passages.get(`${stopId}:${dow}`) ?? [],
+        );
+      }
+      return out;
+    };
   let calls = 0;
   const learning = {
     isEnabled: () => enabled,
@@ -119,8 +131,8 @@ function makeFakeLearning(opts: FakeOptions = {}) {
       Promise.resolve(routes.get(lineId) ?? null),
     learnedStopsForLine: (lineId: number, dir: number) =>
       Promise.resolve(stopsByLineDir.get(`${lineId}:${dir}`) ?? []),
-    passageBins: (stopId: string, dow: number) =>
-      Promise.resolve(passageFor(stopId, dow)),
+    passageBins: (stopId: string, dows: readonly number[]) =>
+      Promise.resolve(passageFor(stopId, dows)),
     segmentStats: () => Promise.resolve(null),
     dwellStats: () => Promise.resolve(null),
     configSnapshot: () => defaultLearningConfig(),
@@ -427,16 +439,17 @@ Deno.test("/v1/stops/:id/arrivals returns 200 with expected item", async () => {
 });
 
 Deno.test("/v1/stops/:id/arrivals uses tomorrow's histogram for day 1", async () => {
-  // First call is today's weekday, second is tomorrow's. Today only has a
-  // minute that already passed, so the response must take tomorrow's first
-  // cluster and its confidence, never today's leftover minute.
-  const calls: number[] = [];
+  // Both weekdays arrive in one batched read. Today only has a minute that
+  // already passed, so the response must take tomorrow's first cluster and
+  // its confidence, never today's leftover minute.
+  const calls: Array<{ stopId: string; dows: readonly number[] }> = [];
   const fake = makeFakeLearning({
-    passages: (_stopId, dow) => {
-      calls.push(dow);
-      return calls.length === 1
-        ? [{ minute: 0, samples: 3 }]
-        : [{ minute: 300, samples: 5 }];
+    passages: (stopId, dows) => {
+      calls.push({ stopId, dows });
+      return new Map([
+        [dows[0], [{ minute: 0, samples: 3 }]],
+        [dows[1], [{ minute: 300, samples: 5 }]],
+      ]);
     },
   });
   const hono = buildTestApp({ learning: fake.learning });
@@ -465,8 +478,10 @@ Deno.test("/v1/stops/:id/arrivals uses tomorrow's histogram for day 1", async ()
     n: 5,
     conf: "high",
   }]);
-  assertEquals(calls.length, 2);
-  assertEquals((calls[1] - calls[0] + 7) % 7, 1);
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].stopId, "stop-strong");
+  assertEquals(calls[0].dows.length, 2);
+  assertEquals((calls[0].dows[1] - calls[0].dows[0] + 7) % 7, 1);
   assertKeys(body, [
     "id",
     "now",

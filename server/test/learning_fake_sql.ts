@@ -209,14 +209,19 @@ export function fakeSql(): FakeDb {
       return Promise.resolve([]);
     }
 
-    if (t.includes("select minute_of_day, sample_count")) {
+    if (t.includes("select day_of_week, minute_of_day, sample_count")) {
       const stopId = values[0] as string;
-      const dayOfWeek = values[1] as number;
+      const days =
+        (Array.isArray(values[1]) ? values[1] : [values[1]]) as number[];
       return Promise.resolve(
         [...passages.values()]
-          .filter((r) => r.stop_id === stopId && r.day_of_week === dayOfWeek)
-          .sort((a, b) => a.minute_of_day - b.minute_of_day)
+          .filter((r) => r.stop_id === stopId && days.includes(r.day_of_week))
+          .sort((a, b) =>
+            a.day_of_week - b.day_of_week ||
+            a.minute_of_day - b.minute_of_day
+          )
           .map((r) => ({
+            day_of_week: r.day_of_week,
             minute_of_day: r.minute_of_day,
             sample_count: r.sample_count,
           })),
