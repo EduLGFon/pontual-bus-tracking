@@ -61,6 +61,15 @@ interface FakeBin {
   sample_count: number;
 }
 
+interface FakePassage {
+  line_id: number;
+  direction: number;
+  stop_id: string;
+  day_of_week: number;
+  minute_of_day: number;
+  sample_count: number;
+}
+
 interface FakeDwellStat {
   stop_id: string;
   hour_bucket: number;
@@ -102,6 +111,7 @@ export function fakeSql(): FakeDb {
   const stops: FakeStop[] = [];
   const dwellBins = new Map<string, FakeBin>();
   const travelBins = new Map<string, FakeBin>();
+  const passages = new Map<string, FakePassage>();
   const dwellStats = new Map<string, FakeDwellStat>();
   const segmentStats = new Map<string, FakeSegmentStat>();
   let routeSeq = 0;
@@ -176,6 +186,41 @@ export function fakeSql(): FakeDb {
       const stop = stops.find((s) => s.id === values[1]);
       if (stop) stop.ordinal = values[0] as number;
       return Promise.resolve([]);
+    }
+
+    if (t.includes("insert into learning_passage_bins")) {
+      const key = keyOf(
+        values[2] as string,
+        values[3] as number,
+        values[4] as number,
+      );
+      const row = passages.get(key);
+      if (row) row.sample_count += 1;
+      else {
+        passages.set(key, {
+          line_id: values[0] as number,
+          direction: values[1] as number,
+          stop_id: values[2] as string,
+          day_of_week: values[3] as number,
+          minute_of_day: values[4] as number,
+          sample_count: 1,
+        });
+      }
+      return Promise.resolve([]);
+    }
+
+    if (t.includes("select minute_of_day, sample_count")) {
+      const stopId = values[0] as string;
+      const dayOfWeek = values[1] as number;
+      return Promise.resolve(
+        [...passages.values()]
+          .filter((r) => r.stop_id === stopId && r.day_of_week === dayOfWeek)
+          .sort((a, b) => a.minute_of_day - b.minute_of_day)
+          .map((r) => ({
+            minute_of_day: r.minute_of_day,
+            sample_count: r.sample_count,
+          })),
+      );
     }
 
     if (t.includes("insert into learning_dwell_bins")) {
