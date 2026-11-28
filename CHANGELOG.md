@@ -8,7 +8,7 @@ Format: Keep a Changelog. Current app version: `0.3.1`.
 - Live map: vehicles with opposite heading are no longer attached to the wrong direction on shared stops. Server-only. See D131.
 - Server: bounded p50/p95 latency histograms replace unbounded samples. See D132.
 - Live map: vehicle trust and headway p90 are exposed in public reads and surfaced in the app as reliability and ETA alerts. See D133, D139.
-- Data: timetable freshness check with configurable age threshold fails validation on stale inputs. See D134.
+- Data: timetable freshness check on verified_at with configurable age threshold; warns by default, --strict-freshness fails on stale or missing dates. See D134.
 - Tools: adb batterystats battery measurement harness with corrected UID attribution and exact package boundary. Measurement tool only; no measured numbers committed. See D135.
 - Spike: self-hosted PMTiles map validation and budget check. Spike only, not a shipped renderer; current OSM/Protomaps path unchanged. See D136.
 - Diagnostics: hardened server writes and purge logging plus app local persistence and upload error paths; persisted clears now drop pending records. No new personal data. See D137, D140.
