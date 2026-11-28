@@ -2,6 +2,8 @@
 // used by tick and snapshot generation, and the direct published-count
 // path for /v1/live.
 import { assert, assertEquals } from "@std/assert";
+import { buildSnapshot } from "../src/domain/snapshot.ts";
+import type { SnapshotRow } from "../src/domain/snapshot.ts";
 import { addVehicle, membersByVehicle } from "../src/domain/store.ts";
 import type { Store } from "../src/domain/store.ts";
 import type { Trip, Vehicle } from "../src/domain/types.ts";
@@ -76,6 +78,90 @@ Deno.test("snapshotRows caps members from the grouped index", () => {
   const rows = snapshotRows(store, 7, 10000, 120, 300);
   assertEquals(rows.length, 1);
   assertEquals(rows[0][5], 3);
+});
+
+Deno.test("snapshotRows emits a 9-field row with trust from alive members", () => {
+  const store: Store = createStore();
+  addVehicle(store, vehicle({ id: 1 }));
+  store.trips.set("a", trip({ deviceId: "a", vehicleId: 1 }));
+  store.trips.set("b", trip({ deviceId: "b", vehicleId: 1 }));
+  // Stale members are not alive and must not raise trust.
+  store.trips.set(
+    "stale",
+    trip({ deviceId: "stale", vehicleId: 1, lastSeenAtMs: 1000 }),
+  );
+
+  const rows = snapshotRows(store, 7, 10000, 120, 300);
+  assertEquals(rows.length, 1);
+  assertEquals(rows[0].length, 9);
+  assertEquals(rows[0][8], 2);
+  const text = JSON.stringify(rows);
+  for (const key of ["deviceId", "tripKey", "batteryPct", "accuracyM"]) {
+    assert(!text.includes(key), `snapshot leaked ${key}`);
+  }
+});
+
+Deno.test("snapshot trust follows the member-quality rule", () => {
+  const v = vehicle({ id: 1 });
+  const withMembers = (members: Trip[]): number | undefined =>
+    buildSnapshot([v], new Map([[1, members]]), 7, 10000, 120).v[0][8];
+  const members = (...over: Partial<Trip>[]): Trip[] =>
+    over.map((o, i) => trip({ deviceId: `d${i}`, ...o }));
+
+  assertEquals(withMembers([]), 0);
+  assertEquals(withMembers(members({})), 1);
+  assertEquals(withMembers(members({}, {})), 2);
+  // Cap at 2 even when more riders are alive.
+  assertEquals(withMembers(members({}, {}, {})), 2);
+  // Best (lowest) accuracy above 40 costs one level; 40 itself is fine.
+  assertEquals(withMembers(members({ accuracyM: 45 }, { accuracyM: 50 })), 1);
+  assertEquals(withMembers(members({ accuracyM: 40 }, { accuracyM: 50 })), 2);
+  // Any coherence failure costs one level, clamped at 0 for one member.
+  assertEquals(withMembers(members({ coherenceFail: 1 })), 0);
+  assertEquals(withMembers(members({}, { coherenceFail: 2 })), 1);
+});
+
+Deno.test("snapshot rows with 7, 8 and 9 fields all parse", () => {
+  const legacy7: SnapshotRow = [1, -18.72, -39.85, 90, 28.8, 2, 5];
+  const legacy8: SnapshotRow = [1, -18.72, -39.85, 90, 28.8, 2, 5, 28.8];
+  const current9: SnapshotRow = [1, -18.72, -39.85, 90, 28.8, 2, 5, 28.8, 2];
+
+  assertEquals(legacy7.length, 7);
+  assertEquals(legacy7[6], 5);
+  assertEquals(legacy8.length, 8);
+  assertEquals(legacy8[7], 28.8);
+  assertEquals(current9.length, 9);
+  assertEquals(current9[8], 2);
+  assertEquals(JSON.parse(JSON.stringify(legacy7)), [
+    1,
+    -18.72,
+    -39.85,
+    90,
+    28.8,
+    2,
+    5,
+  ]);
+  assertEquals(JSON.parse(JSON.stringify(legacy8)), [
+    1,
+    -18.72,
+    -39.85,
+    90,
+    28.8,
+    2,
+    5,
+    28.8,
+  ]);
+  assertEquals(JSON.parse(JSON.stringify(current9)), [
+    1,
+    -18.72,
+    -39.85,
+    90,
+    28.8,
+    2,
+    5,
+    28.8,
+    2,
+  ]);
 });
 
 Deno.test("livePayload counts only published vehicles", () => {

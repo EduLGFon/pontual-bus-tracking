@@ -58,6 +58,7 @@ Deno.test("arrivals: vehicle creation records one passage", () => {
   assertEquals(p.sampleSize, 1);
   assertEquals(p.passages.length, 1);
   assertEquals(p.headwayMin, null);
+  assertEquals(p.headwayP90Min, null);
 });
 
 Deno.test("arrivals: payload carries timestamps only", () => {
@@ -70,6 +71,7 @@ Deno.test("arrivals: payload carries timestamps only", () => {
   assert(!text.includes("lat") && !text.includes("lng"));
   assertEquals(p.line, 7);
   assertEquals(typeof p.t, "number");
+  assertEquals(p.headwayP90Min, null);
 });
 
 Deno.test("arrivals: headway is the median gap in minutes", () => {
@@ -79,6 +81,47 @@ Deno.test("arrivals: headway is the median gap in minutes", () => {
   recordPassage(store, 7, 30 * 60000);
   const p = arrivalsPayload(store, 7, 30 * 60000);
   assertEquals(p.headwayMin, 15);
+});
+
+Deno.test("arrivals: p90 is null with fewer than 3 sightings", () => {
+  const store = createStore();
+  recordPassage(store, 7, 0);
+  assertEquals(arrivalsPayload(store, 7, 0).headwayP90Min, null);
+
+  recordPassage(store, 7, 10 * 60000);
+  const two = arrivalsPayload(store, 7, 10 * 60000);
+  assertEquals(two.sampleSize, 2);
+  assertEquals(two.headwayMin, 10);
+  assertEquals(two.headwayP90Min, null);
+});
+
+Deno.test("arrivals: p90 is the nearest-rank gap from 3 sightings", () => {
+  const store = createStore();
+  recordPassage(store, 7, 0);
+  recordPassage(store, 7, 5 * 60000);
+  recordPassage(store, 7, 25 * 60000);
+  const p = arrivalsPayload(store, 7, 25 * 60000);
+  assertEquals(p.t, 1500);
+  assertEquals(p.line, 7);
+  assertEquals(p.passages, [0, 300, 1500]);
+  assertEquals(p.headwayMin, 12.5);
+  assertEquals(p.headwayP90Min, 20);
+  assertEquals(p.sampleSize, 3);
+});
+
+Deno.test("arrivals: p90 uses rank, not the largest gap", () => {
+  const store = createStore();
+  // Gaps of 1..10 minutes: rank 9 of 10 is 9, while the max gap is 10.
+  let atMs = 0;
+  recordPassage(store, 7, atMs);
+  for (let gap = 1; gap <= 10; gap++) {
+    atMs += gap * 60000;
+    recordPassage(store, 7, atMs);
+  }
+  const p = arrivalsPayload(store, 7, atMs);
+  assertEquals(p.sampleSize, 11);
+  assertEquals(p.headwayMin, 5.5);
+  assertEquals(p.headwayP90Min, 9);
 });
 
 Deno.test("arrivals: ring caps and TTL prunes", () => {
