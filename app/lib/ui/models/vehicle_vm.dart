@@ -21,6 +21,7 @@ class VehicleVM {
     this.paceFactor,
     this.paceKmh,
     this.members = 1,
+    this.trust,
   });
 
   /// Internal id. Never displayed.
@@ -61,6 +62,9 @@ class VehicleVM {
   /// Smoothed live pace in km/h from the server (D30). Null when unknown.
   final double? paceKmh;
 
+  /// Vehicle trust level 0..2 from the server (U4/U10). Null when unknown.
+  final int? trust;
+
   /// True when the heading triangle should be drawn.
   bool get showsHeading =>
       certainty == Certainty.live &&
@@ -82,6 +86,7 @@ class VehicleVM {
       paceFactor: paceFactor,
       paceKmh: paceKmh,
       members: members,
+      trust: trust,
     );
   }
 }

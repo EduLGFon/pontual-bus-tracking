@@ -27,10 +27,25 @@ class ReliabilityCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: <Widget>[
+          Text(UiStrings.reliabilityRecentWindow, style: context.text.caption),
+          const SizedBox(height: Space.x1),
           Text(
             UiStrings.typicalDelayOf(reliability.typicalDelayMin),
             style: context.text.bodyStrong,
           ),
+          const SizedBox(height: Space.x1),
+          if (reliability.headwayMin != null)
+            Text(
+              UiStrings.reliabilityMedian(reliability.headwayMin!.round()),
+              style: context.text.caption,
+            ),
+          if (reliability.headwayP90Min != null) ...<Widget>[
+            const SizedBox(height: Space.x1),
+            Text(
+              UiStrings.reliabilityP90(reliability.headwayP90Min!.round()),
+              style: context.text.caption,
+            ),
+          ],
           const SizedBox(height: Space.x2),
           Sparkline(bars: reliability.bars),
         ],

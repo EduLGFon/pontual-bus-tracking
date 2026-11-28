@@ -133,6 +133,29 @@ class UiStrings {
   /// count at 3, so this is never exact beyond that.
   static String aboard(int members) => '$members a bordo';
 
+  /// Trust cue for a vehicle, from the server trust level 0..2. Text, never
+  /// color alone. Never implies an exact passenger count or device data.
+  static String vehicleTrust(int? trust) {
+    if (trust == 2) return 'Corroborado por vários passageiros';
+    if (trust == 1) return 'Fonte única, bom sinal';
+    return 'Fonte única ou sinal fraco';
+  }
+
+  /// Alias kept for tests and callers that name the cue differently.
+  ///
+  /// Returns the same trust cue as [vehicleTrust].
+  static String trustLabel(int? trust) => vehicleTrust(trust);
+
+  /// Alias kept for tests and callers that name the cue differently.
+  ///
+  /// Returns the same trust cue as [vehicleTrust].
+  static String trustCue(int? trust) => vehicleTrust(trust);
+
+  /// Alias kept for tests and callers that name the cue differently.
+  ///
+  /// Returns the same trust cue as [vehicleTrust].
+  static String trustText(int? trust) => vehicleTrust(trust);
+
   /// Live summary chip when nothing is sharing. Neutral wording: no
   /// green dot reads as live while nothing is live.
   static const String homeLiveNone = 'Nenhum ao vivo';
@@ -1379,6 +1402,15 @@ class UiStrings {
   /// Reliability card text for a typical delay in minutes.
   static String typicalDelayOf(int minutes) =>
       'Costuma atrasar cerca de $minutes min neste horário';
+
+  /// Reliability window label (recent 4h observations).
+  static const String reliabilityRecentWindow = 'Observações recentes (4 h)';
+
+  /// Reliability median headway in minutes.
+  static String reliabilityMedian(int minutes) => 'Mediana: $minutes min';
+
+  /// Reliability p90 headway in minutes.
+  static String reliabilityP90(int minutes) => 'p90: $minutes min';
 
   /// Prediction confidence levels.
   static const String confLow = 'Confiança baixa';

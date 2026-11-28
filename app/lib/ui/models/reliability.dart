@@ -17,6 +17,8 @@ class ReliabilityVM {
     required this.typicalDelayMin,
     required this.sampleSize,
     this.bars = const <double>[],
+    this.headwayMin,
+    this.headwayP90Min,
   });
 
   /// Typical delay in minutes for this line and hour.
@@ -27,6 +29,12 @@ class ReliabilityVM {
 
   /// Bar heights 0 to 1 for the sparkline, oldest first.
   final List<double> bars;
+
+  /// Observed median headway in minutes, when known.
+  final double? headwayMin;
+
+  /// Observed 90th percentile headway in minutes, when known.
+  final double? headwayP90Min;
 
   /// Reads aggregates. Wrong types fall back to empty (hidden).
   factory ReliabilityVM.fromJson(Map<String, dynamic> json) {
@@ -64,6 +72,7 @@ ReliabilityVM? reliabilityOf({
   required List<int> passages,
   required double? headwayMin,
   required double? scheduledHeadwayMin,
+  double? headwayP90Min,
 }) {
   if (passages.length < 2 ||
       headwayMin == null ||
@@ -89,6 +98,8 @@ ReliabilityVM? reliabilityOf({
     typicalDelayMin: delay,
     sampleSize: passages.length,
     bars: <double>[for (final double g in recent) (g / peak).clamp(0.0, 1.0)],
+    headwayMin: headwayMin,
+    headwayP90Min: headwayP90Min,
   );
 }
 
