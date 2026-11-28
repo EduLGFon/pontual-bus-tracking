@@ -5,8 +5,11 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pontual/features/map/offline_map.dart';
 import 'package:pontual/features/map3d/map3d_loader.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
+import 'package:pontual/features/map3d/map3d_style.dart';
+import 'package:pontual/features/map3d/offline_archive.dart';
 
 void main() {
   test('marker cap is 20', () {
@@ -112,5 +115,57 @@ void main() {
     loader.reset();
     await makeLoad();
     expect(calls, 2);
+  });
+
+  test('web glyphs are relative to the app origin', () {
+    expect(
+      resolveMap3dGlyphs(isWeb: true, host: map3dDeployedBase),
+      'maps/fonts/{fontstack}/{range}.pbf',
+    );
+  });
+
+  test('native glyphs use the own host', () {
+    expect(
+      resolveMap3dGlyphs(isWeb: false),
+      'https://pontual.spotnik.space/maps/fonts/{fontstack}/{range}.pbf',
+    );
+    expect(
+      resolveMap3dGlyphs(isWeb: false, host: 'https://mirror.test/'),
+      'https://mirror.test/maps/fonts/{fontstack}/{range}.pbf',
+    );
+  });
+
+  test('PMTiles magic check', () {
+    expect(hasPmtilesMagic('PMTiles'.codeUnits), isTrue);
+    expect(hasPmtilesMagic(<int>[...'PMTiles'.codeUnits, 0, 1, 2]), isTrue);
+    expect(hasPmtilesMagic('PMtileS'.codeUnits), isFalse);
+    expect(hasPmtilesMagic('PMTile'.codeUnits), isFalse);
+    expect(hasPmtilesMagic(<int>[]), isFalse);
+  });
+
+  test('offline file URL needs an existing, non-empty valid archive', () async {
+    final Directory dir = await Directory.systemTemp.createTemp(
+      'map3d-offline-',
+    );
+    addTearDown(() => dir.delete(recursive: true));
+    final File file = File('${dir.path}/$offlineArchiveFileName');
+
+    expect(await offlineArchiveFileUrl(directory: dir), isNull);
+    await file.writeAsBytes(<int>[]);
+    expect(await offlineArchiveFileUrl(directory: dir), isNull);
+    await file.writeAsBytes(<int>[1, 2, 3, 4]);
+    expect(await offlineArchiveFileUrl(directory: dir), isNull);
+
+    await file.writeAsBytes(<int>[...'PMTiles'.codeUnits, 0, 0, 0]);
+    final String? url = await offlineArchiveFileUrl(directory: dir);
+    expect(url, Uri.file(file.absolute.path).toString());
+    expect(resolvePmtilesUrl(url!), url);
+  });
+
+  test('line screen loads the deferred 3D library through the cache', () {
+    final String source = File('lib/ui/features/line/line_screen.dart')
+        .readAsStringSync();
+    expect(source, contains('_map3dLoader.load(map3d.loadLibrary)'));
+    expect(source, isNot(contains('future: map3d.loadLibrary()')));
   });
 }

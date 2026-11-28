@@ -13,6 +13,7 @@ import 'package:pontual/features/map/tile_source.dart';
 import 'package:pontual/features/map3d/map_camera_controls.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 import 'package:pontual/features/map3d/map3d_style.dart';
+import 'package:pontual/features/map3d/offline_archive.dart';
 import 'package:pontual/ui/design/components/live_pulse.dart'
     show LivePulseScope;
 import 'package:pontual/ui/design/components/route_direction_layer.dart'
@@ -81,6 +82,7 @@ class Map3dView extends StatefulWidget {
 class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   MapController? _controller;
   Future<MapStyle>? _styleFuture;
+  Future<String?>? _localFileUrlFuture;
   Brightness _brightness = Brightness.light;
   bool _notifiedUnavailable = false;
   bool _tilted = false;
@@ -94,6 +96,15 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     _mapDark = _brightness == Brightness.dark;
   }
 
+  // Probed once per view: vehicle ticks and theme toggles reuse this result.
+  Future<String?> _localArchiveUrl() =>
+      _localFileUrlFuture ??= offlineArchiveFileUrl();
+
+  Future<MapStyle> _loadStyle(Brightness b) async {
+    final String? localFileUrl = await _localArchiveUrl();
+    return loadMap3dStyle(b, localFileUrl: localFileUrl);
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -102,7 +113,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     if (_styleFuture == null || b != _brightness) {
       _brightness = b;
       _mapDark = b == Brightness.dark;
-      _styleFuture = loadMap3dStyle(b);
+      _styleFuture = _loadStyle(b);
     }
   }
 
@@ -113,7 +124,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
         widget.tileStyleBrightness ?? Theme.of(context).brightness;
     if (b != _brightness) {
       _brightness = b;
-      _styleFuture = loadMap3dStyle(b);
+      _styleFuture = _loadStyle(b);
     }
     if (widget.dataSaver && _tilted) {
       _tilted = false;
@@ -266,7 +277,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     setState(() {
       _mapDark = !_mapDark;
       _brightness = _mapDark ? Brightness.dark : Brightness.light;
-      _styleFuture = loadMap3dStyle(_brightness);
+      _styleFuture = _loadStyle(_brightness);
     });
   }
 
@@ -275,7 +286,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     if (c == null || widget.dataSaver) {
       return;
     }
-    final bool reduce = MediaQuery.of(context).disableAnimations;
+    final bool reduce = map3dUsesJump(MediaQuery.of(context).disableAnimations);
     final double target = map3dTiltTarget(_tilted, widget.dataSaver);
     if (reduce) {
       c.moveCamera(CameraUpdate.position(pitch: target));
@@ -291,7 +302,8 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   }
 
   void _notifyUnavailable() {
-    if (_notifiedUnavailable || widget.onUnavailable == null) {
+    if (!map3dShouldReportFailure(_notifiedUnavailable) ||
+        widget.onUnavailable == null) {
       return;
     }
     _notifiedUnavailable = true;
@@ -669,6 +681,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
                     Geographic(lon: p.longitude, lat: p.latitude),
               )
               .toList(),
+          padding: padding,
           maxZoom: 16,
         ),
       );
@@ -682,6 +695,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
             lat: points.first.latitude,
           ),
           zoom: vehicleFocusZoom,
+          padding: padding,
         ),
       );
       return;
@@ -695,6 +709,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
                     Geographic(lon: p.longitude, lat: p.latitude),
               )
               .toList(),
+          padding: padding,
           maxZoom: 15,
         ),
       );
@@ -706,6 +721,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
         CameraUpdate.position(
           center: Geographic(lon: viewer.longitude, lat: viewer.latitude),
           zoom: neighbourhoodZoom,
+          padding: padding,
         ),
       );
       return;
@@ -717,6 +733,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
           lat: mapBounds.center.latitude,
         ),
         zoom: cityZoom,
+        padding: padding,
       ),
     );
   }
