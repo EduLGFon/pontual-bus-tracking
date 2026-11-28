@@ -1,5 +1,6 @@
 // Loads the bundled MapLibre style for the 3D map and resolves the PMTiles
 // URL against the deployed static host (or a local offline file when present).
+import 'dart:convert';
 import 'dart:ui' show Brightness;
 
 import 'package:flutter/services.dart' show rootBundle;
@@ -31,6 +32,10 @@ Future<MapStyle> loadMap3dStyle(
   final String raw = await rootBundle.loadString(asset);
   final String base = resolveMap3dPmtilesBase(localFileUrl: localFileUrl);
   final String url = resolvePmtilesUrl(base);
-  final String json = substitutePmtilesUrl(raw, url);
-  return MapStyle.json(json);
+  final String substituted = substitutePmtilesUrl(raw, url);
+  final Map<String, dynamic> decoded =
+      jsonDecode(substituted) as Map<String, dynamic>;
+  final String glyphBase = base.startsWith('http') ? base : map3dDeployedBase;
+  decoded['glyphs'] = '$glyphBase/maps/fonts/{fontstack}/{range}.pbf';
+  return MapStyle.json(jsonEncode(decoded));
 }

@@ -1,0 +1,57 @@
+// Pure math tests for the 3D overlay parity. No platform view is mounted.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pontual/features/map3d/map3d_math.dart';
+
+void main() {
+  test('marker cap is 20', () {
+    expect(map3dMaxMarkers, 20);
+    expect(map3dMarkerCap, 20);
+  });
+
+  test('chevron cap is 40', () {
+    expect(map3dMaxRouteArrows, 40);
+    expect(map3dChevronCap, 40);
+  });
+
+  test('camera target selects route when no vehicles', () {
+    expect(
+      selectMap3dCameraTarget(
+        vehicleCount: 0,
+        routePointCount: 3,
+        hasViewer: true,
+      ),
+      Map3dCameraTarget.route,
+    );
+  });
+
+  test('camera target selects viewer when no vehicles or route', () {
+    expect(
+      selectMap3dCameraTarget(
+        vehicleCount: 0,
+        routePointCount: 0,
+        hasViewer: true,
+      ),
+      Map3dCameraTarget.viewer,
+    );
+  });
+
+  test('camera target selects city when nothing else', () {
+    expect(
+      selectMap3dCameraTarget(
+        vehicleCount: 0,
+        routePointCount: 0,
+        hasViewer: false,
+      ),
+      Map3dCameraTarget.city,
+    );
+  });
+
+  test('stop hit radius clamps to 150 m', () {
+    expect(map3dStopHitRadiusM(-18.7, 12), 150.0);
+  });
+
+  test('stop taps enable at zoom 15', () {
+    expect(map3dStopTapEnabled(14.9), isFalse);
+    expect(map3dStopTapEnabled(15.0), isTrue);
+  });
+}
