@@ -1,4 +1,9 @@
+@TestOn('vm')
+library;
+
 // Pure math tests for the 3D overlay parity. No platform view is mounted.
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 
@@ -81,5 +86,16 @@ void main() {
   test('initial fit requires active map', () {
     expect(canInitialFit(hasActiveMap: false), isFalse);
     expect(canInitialFit(hasActiveMap: true), isTrue);
+  });
+
+  test('initState contains no inherited lookups', () {
+    final String source = File('lib/features/map3d/map3d_view.dart')
+        .readAsStringSync();
+    final int start = source.indexOf('void initState()');
+    final int superCall = source.indexOf('super.initState();', start);
+    final int end = source.indexOf('}', superCall);
+    final String block = source.substring(start, end);
+    expect(block.contains('Theme.of'), isFalse);
+    expect(block.contains('MediaQuery.of'), isFalse);
   });
 }
