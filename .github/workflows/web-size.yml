@@ -24,6 +24,8 @@ jobs:
         run: |
           flutter pub get
           flutter build web --release --no-web-resources-cdn
+      # JS-only proxy: measures main.dart.js plus the web shell only.
+      # Deferred 3D code and vendor assets are excluded by design.
       - name: Check initial-load size
         working-directory: app/build/web
         run: |
