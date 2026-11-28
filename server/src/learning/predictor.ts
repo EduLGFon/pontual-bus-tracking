@@ -28,6 +28,8 @@ const MOVING_SPEED_THRESHOLD_MPS = 1.5;
 const PASSED_TOLERANCE_M = 30;
 /** Last-resort speed when the configured default is unusable. */
 const FALLBACK_SPEED_MPS = 6;
+/** Shrinkage prior strength for sparse historical p50 values. */
+const SHRINK_K = 3;
 
 function hourBucket(ms: number): number {
   const d = new Date(ms - 3 * 3600 * 1000);
@@ -235,9 +237,18 @@ export async function predictEta(
         seg && Number.isFinite(seg.p50) && seg.p50 >= 0 &&
         Number.isFinite(seg.count) && seg.count >= 1
       ) {
+        const count = seg.count;
+        const fallbackTravelS = Number.isFinite(seg.distanceM) &&
+            seg.distanceM > 0
+          ? seg.distanceM / defaultSpeedMps
+          : seg.p50;
+        // Shrink the sparse historical p50 toward the default travel time so
+        // a single sample cannot dominate the estimate.
+        const shrunkP50 = (count * seg.p50 + SHRINK_K * fallbackTravelS) /
+          (count + SHRINK_K);
         const histSpeedMps = Number.isFinite(seg.distanceM) &&
             seg.distanceM > 0
-          ? seg.distanceM / Math.max(seg.p50, 1)
+          ? seg.distanceM / Math.max(shrunkP50, 1)
           : speedMps;
         // The historical rate is compared against the same effective speed
         // as the partial leg, so a stopped bus does not get a maxed factor.
@@ -245,8 +256,8 @@ export async function predictEta(
           0.5,
           Math.min(2.0, histSpeedMps / speedMps),
         );
-        totalS += seg.p50 * factor;
-        sampleCount += seg.count;
+        totalS += shrunkP50 * factor;
+        sampleCount += count;
       } else {
         const d = distM(prevStop.lat, prevStop.lng, curStop.lat, curStop.lng);
         const segmentM = Number.isFinite(d) && d > 0
@@ -264,8 +275,12 @@ export async function predictEta(
         dw && Number.isFinite(dw.p50) && dw.p50 >= 0 &&
         Number.isFinite(dw.count) && dw.count >= 1
       ) {
-        totalS += dw.p50;
-        sampleCount += dw.count;
+        const count = dw.count;
+        // Shrink sparse dwell toward the configured default dwell.
+        const shrunkP50 = (count * dw.p50 + SHRINK_K * defaultDwellS) /
+          (count + SHRINK_K);
+        totalS += shrunkP50;
+        sampleCount += count;
       } else {
         totalS += defaultDwellS;
         fallbacks += 1;
@@ -273,11 +288,12 @@ export async function predictEta(
     }
   }
 
-  const confidence: "high" | "medium" | "low" = fallbacks === 0
-    ? "high"
-    : fallbacks <= 2
-    ? "medium"
-    : "low";
+  const confidence: "high" | "medium" | "low" =
+    fallbacks === 0 && sampleCount >= 3
+      ? "high"
+      : sampleCount >= 1 && fallbacks <= 2
+      ? "medium"
+      : "low";
   return {
     etaS: Number.isFinite(totalS) && totalS > 0
       ? Math.max(0, Math.round(totalS))

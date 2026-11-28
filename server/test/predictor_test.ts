@@ -116,7 +116,7 @@ Deno.test("moving bus uses segment and dwell stats", async () => {
 
   // 20 s partial + 10 s dwell + 60 s segment + 8 s dwell + 90 s segment
   // adjusted to 100 s by the historical rate against the current pace.
-  assertEquals(eta.etaS, 198);
+  assertEquals(eta.etaS, 210);
   assertEquals(eta.sampleCount, 14);
   assertEquals(eta.confidence, "high");
   assertEquals(eta.method, "learned");
@@ -226,4 +226,63 @@ Deno.test("non-finite pace and invalid default speed stay finite", async () => {
   assert(Number.isFinite(eta.etaS), `ETA was ${eta.etaS}`);
   assertEquals(eta.etaS, 100);
   assert(eta.etaS > 0);
+});
+
+Deno.test("partial-leg-only estimate (target is next stop) is not high", async () => {
+  const eta = await predictEta(
+    noStats,
+    defaultLearningConfig(),
+    7,
+    0,
+    at(0).lat,
+    at(0).lng,
+    5,
+    "target",
+    [stop("target", 1000)],
+    [at(0), at(1200)],
+    1_000_000,
+  );
+  assertEquals(eta.sampleCount, 0);
+  assert(eta.confidence !== "high", `confidence was ${eta.confidence}`);
+  assertEquals(eta.confidence, "low");
+});
+
+Deno.test("one-sample segment and dwell are shrunk and not high", async () => {
+  const consumer = {
+    segmentStats: () =>
+      Promise.resolve({ p50: 60, p90: 90, count: 1, distanceM: 300 }),
+    dwellStats: () => Promise.resolve({ p50: 10, p90: 15, count: 1 }),
+  } as unknown as LearningConsumer;
+  const eta = await predictEta(
+    consumer,
+    defaultLearningConfig(),
+    7,
+    0,
+    at(0).lat,
+    at(0).lng,
+    5,
+    "b",
+    [stop("a", 100), stop("b", 900)],
+    [at(0), at(1000)],
+    1_000_000,
+  );
+  assert(eta.sampleCount >= 1);
+  assert(eta.confidence !== "high", `confidence was ${eta.confidence}`);
+});
+
+Deno.test("fallback paths stay low", async () => {
+  const eta = await predictEta(
+    noStats,
+    defaultLearningConfig(),
+    7,
+    0,
+    at(0).lat,
+    at(0).lng,
+    5,
+    "missing",
+    [stop("a", 300)],
+    [at(0), at(1000)],
+    1_000_000,
+  );
+  assertEquals(eta.confidence, "low");
 });
