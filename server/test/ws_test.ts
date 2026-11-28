@@ -2,7 +2,12 @@
 // bye) at the unit level with fake sockets. Live upgrade path is verified
 // on staging per S2 close-out.
 import { assert, assertEquals } from "@std/assert";
-import { Hub, type HubSocket, OPEN } from "../src/ws/hub.ts";
+import { broadcastLine, Hub, type HubSocket, OPEN } from "../src/ws/hub.ts";
+import { addVehicle } from "../src/domain/store.ts";
+import { createStore } from "../src/state/store.ts";
+import { defaultEngineConfig } from "../src/domain/types.ts";
+import type { Vehicle } from "../src/domain/types.ts";
+import { snapshot } from "../src/observability/metrics.ts";
 
 function fakeSocket(
   over: Partial<HubSocket> = {},
@@ -122,4 +127,54 @@ Deno.test("heartbeat and bye reach open sockets", () => {
   assert(sock.sent[1].includes("restart"));
   assertEquals(sock.closed, 1012);
   assertEquals(hub.size, 0);
+});
+
+Deno.test("broadcastLine records duration and published-fix lag", () => {
+  const hub = new Hub();
+  const sock = fakeSocket();
+  const conn = hub.connect(sock, "1.1.1.1")!;
+  hub.onMessage(conn, JSON.stringify({ op: "sub", line: 7 }), 0, () => null);
+
+  const store = createStore();
+  const engine = defaultEngineConfig();
+  engine.publishTtlS = 120;
+  const published: Vehicle = {
+    id: 1,
+    lineId: 7,
+    lat: -18.72,
+    lng: -39.85,
+    heading: 90,
+    speedMps: 8,
+    paceMps: 8,
+    fixAtMs: 9500,
+    leaderDeviceId: "a",
+    nextLeaderDeviceId: null,
+    lastElectAtMs: 0,
+    updatedAtMs: 9500,
+  };
+  const stale: Vehicle = {
+    id: 2,
+    lineId: 7,
+    lat: -18.72,
+    lng: -39.85,
+    heading: 90,
+    speedMps: 8,
+    paceMps: 8,
+    fixAtMs: 0,
+    leaderDeviceId: "b",
+    nextLeaderDeviceId: null,
+    lastElectAtMs: 0,
+    updatedAtMs: 0,
+  };
+  addVehicle(store, published);
+  addVehicle(store, stale);
+
+  const beforeBc = snapshot().wsBroadcastDurationMs.count;
+  const beforeLag = snapshot().publishLagMs.count;
+  broadcastLine(store, hub, 7, 10000, engine, false);
+  const after = snapshot();
+  assertEquals(after.wsBroadcastDurationMs.count, beforeBc + 1);
+  assertEquals(after.publishLagMs.count, beforeLag + 1);
+  assertEquals(after.publishLagMs.p50, 500);
+  assert(sock.sent.length === 1);
 });

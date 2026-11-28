@@ -7,7 +7,11 @@ import type { EngineConfig } from "../domain/types.ts";
 import { Log } from "../observability/log.ts";
 import { loadRuntimeConfig } from "../config/runtime.ts";
 import type { RuntimeConfig } from "../config/runtime.ts";
-import { recordHealthCheck, recordRequest } from "../observability/metrics.ts";
+import {
+  recordHealthCheck,
+  recordRequest,
+  recordRequestDuration,
+} from "../observability/metrics.ts";
 import { clientIp } from "../security/clientIp.ts";
 import type { LineResolver } from "../data/lines.ts";
 import type { Store } from "../state/store.ts";
@@ -74,6 +78,7 @@ export function buildApp(opts: AppOptions): Hono<Vars> {
     await next();
     const durationMs = Date.now() - start;
     recordRequest();
+    recordRequestDuration(durationMs);
     // Debug only: at ping frequency this line would dominate CPU and
     // log volume. Errors still surface via the global error handler.
     Log.debug("request", {
