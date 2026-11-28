@@ -5,6 +5,7 @@ library;
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pontual/features/map3d/map3d_loader.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 
 void main() {
@@ -97,5 +98,19 @@ void main() {
     final String block = source.substring(start, end);
     expect(block.contains('Theme.of'), isFalse);
     expect(block.contains('MediaQuery.of'), isFalse);
+  });
+
+  test('Map3dLoader caches and resets', () async {
+    final Map3dLoader loader = Map3dLoader();
+    int calls = 0;
+    Future<void> makeLoad() => loader.load(() async {
+      calls++;
+    });
+    await makeLoad();
+    await makeLoad();
+    expect(calls, 1);
+    loader.reset();
+    await makeLoad();
+    expect(calls, 2);
   });
 }

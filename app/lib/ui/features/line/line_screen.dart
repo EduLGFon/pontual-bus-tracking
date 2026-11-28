@@ -26,6 +26,7 @@ import 'package:pontual/ui/features/line/line_expanded.dart';
 import 'package:pontual/ui/features/line/line_map.dart';
 import 'package:pontual/features/map3d/map_camera_controls.dart';
 import 'package:pontual/features/map3d/map_mode.dart';
+import 'package:pontual/features/map3d/map3d_loader.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 import 'package:pontual/ui/features/map3d/map_mode_switch.dart';
 // Deferred so the MapLibre engine loads only when 3D is selected.
@@ -67,6 +68,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
   final DraggableScrollableController _sheet = DraggableScrollableController();
   final GlobalKey<LineMapState> _mapKey = GlobalKey<LineMapState>();
   final GlobalKey _map3dKey = GlobalKey();
+  final Map3dLoader _map3dLoader = Map3dLoader();
 
   StaticLine? _staticLine;
   bool _streamStarted = false;
@@ -196,6 +198,11 @@ class _LineScreenState extends ConsumerState<LineScreen>
       // stream. The handler throttles itself to one refresh per minute.
       ref.listen<AsyncValue<int>>(vehicleTickProvider, (_, _) {
         _onVehicleTick();
+      });
+      ref.listen<MapMode>(mapModeProvider, (MapMode? previous, MapMode next) {
+        if (previous == MapMode.threeD && next == MapMode.flat) {
+          _map3dLoader.reset();
+        }
       });
       _scheduleAutoViewerFix();
       _startStream(staticLine.id);
@@ -410,9 +417,10 @@ class _LineScreenState extends ConsumerState<LineScreen>
     final MapMode mode = ref.watch(mapModeProvider);
     final Widget map = mode == MapMode.threeD
         ? FutureBuilder<void>(
-            future: map3d.loadLibrary(),
+            future: _map3dLoader.load(map3d.loadLibrary),
             builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
               if (snapshot.hasError) {
+                _map3dLoader.reset();
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (mounted) {
                     ref.read(mapModeProvider.notifier).set(MapMode.flat);
@@ -443,6 +451,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
                 onPan: () => setState(() => _panned = true),
                 panned: _panned,
                 onUnavailable: () {
+                  _map3dLoader.reset();
                   if (mounted) {
                     ref.read(mapModeProvider.notifier).set(MapMode.flat);
                   }
