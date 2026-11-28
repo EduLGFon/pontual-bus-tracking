@@ -97,9 +97,56 @@ function parseDuration(text: string): number | null {
   return parseDurationMs(m[1]);
 }
 
+interface UidBlock {
+  uid: string;
+  body: string;
+}
+
+function uidBlocks(text: string): UidBlock[] {
+  const lines = text.split("\n");
+  const headers: { uid: string; lineIdx: number }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^\s{0,4}(u0a\d+|\d+):\s*$/);
+    if (m) headers.push({ uid: m[1], lineIdx: i });
+  }
+  const blocks: UidBlock[] = [];
+  for (let h = 0; h < headers.length; h++) {
+    const start = headers[h].lineIdx;
+    const end = h + 1 < headers.length ? headers[h + 1].lineIdx : lines.length;
+    blocks.push({
+      uid: headers[h].uid,
+      body: lines.slice(start, end).join("\n"),
+    });
+  }
+  return blocks;
+}
+
+function resolveUidForPackage(
+  text: string,
+  packageName: string,
+): { uid: string | null; ambiguous: boolean } {
+  const blocks = uidBlocks(text);
+  const escaped = escapeRegExp(packageName);
+  const ownerRegex = new RegExp(`(?:Proc|Apk)\\s+${escaped}`, "i");
+  const ownerBlocks = blocks.filter((b) => ownerRegex.test(b.body));
+  // Prefer real app uids (u0a*) over the system uid 0, which may merely
+  // reference the package in aggregate wake-lock lines.
+  const appOwners = ownerBlocks.filter((b) => b.uid.startsWith("u0a"));
+  const pool = appOwners.length > 0
+    ? appOwners
+    : ownerBlocks.length > 0
+    ? ownerBlocks
+    : blocks.filter((b) => b.body.includes(packageName));
+  const uniqueUids = [...new Set(pool.map((b) => b.uid))];
+  if (uniqueUids.length === 0) return { uid: null, ambiguous: false };
+  if (uniqueUids.length > 1) return { uid: null, ambiguous: true };
+  return { uid: uniqueUids[0], ambiguous: false };
+}
+
 function parseEstimatedMah(
   text: string,
   packageName: string,
+  warnings: string[],
 ): number | null {
   // Look inside "Estimated power use (mAh):" for a line mentioning package or uid.
   const section = extractSection(
@@ -107,10 +154,12 @@ function parseEstimatedMah(
     /^ {2}Estimated power use \(mAh\):/m,
     /^ {2}[A-Z]|\nStatistics since last charge:|\nPer-/m,
   );
-  if (!section) return null;
+  if (!section) {
+    warnings.push("could not find Estimated power use (mAh) section");
+    return null;
+  }
   const escaped = escapeRegExp(packageName);
-  // "  Uid u0a200: 45.6 ( ... )" lines may be followed by uid mapping elsewhere,
-  // but package can also appear directly. Check both package and uid-resolved forms.
+  // Direct: package name appears on the estimated-power line itself.
   const direct = section.match(
     new RegExp(
       `^\\s*(?:Uid\\s+\\S+:\\s*)?([0-9.]+)\\s*\\([^)]*${escaped}`,
@@ -122,28 +171,28 @@ function parseEstimatedMah(
     new RegExp(`^\\s*Uid\\s+\\S+:\\s*([0-9.]+).*${escaped}`, "mi"),
   );
   if (byName) return Number(byName[1]);
-  // Common form: "    Uid u0a200: 45.6 ( cpu=... )" where package is mapped by uid.
-  const uid = findUidForPackage(text, packageName);
-  if (uid) {
-    const byUid = section.match(
-      new RegExp(`^\\s*Uid\\s+${escapeRegExp(uid)}:\\s*([0-9.]+)`, "m"),
+  // Map package -> uid via its own uid block, then read that uid's mAh.
+  const resolved = resolveUidForPackage(text, packageName);
+  if (resolved.ambiguous) {
+    warnings.push(
+      `package ${packageName} appears in multiple uid blocks; attribution ambiguous`,
     );
-    if (byUid) return Number(byUid[1]);
+    return null;
   }
-  return null;
-}
-
-function findUidForPackage(text: string, packageName: string): string | null {
-  const escaped = escapeRegExp(packageName);
-  // "u0a200:" blocks or "  u0a200:" in per-uid list.
-  const m = text.match(
-    new RegExp(`^\\s*(u0a\\d+):\\s*$[\\s\\S]*?${escaped}`, "m"),
+  const uid = resolved.uid;
+  if (!uid) {
+    warnings.push(
+      `could not bind package ${packageName} to a unique uid block`,
+    );
+    return null;
+  }
+  const byUid = section.match(
+    new RegExp(`^\\s*Uid\\s+${escapeRegExp(uid)}:\\s*([0-9.]+)`, "m"),
   );
-  if (m) return m[1];
-  const byWake = text.match(
-    new RegExp(`Wake lock\\s+(u0a\\d+)\\s+.*${escaped}`),
+  if (byUid) return Number(byUid[1]);
+  warnings.push(
+    `could not find estimated mAh for uid ${uid} of package ${packageName}`,
   );
-  if (byWake) return byWake[1];
   return null;
 }
 
@@ -242,7 +291,7 @@ export function parseBatterystats(
   if (dischargePercent === null) {
     warnings.push("could not parse discharge percent");
   }
-  const estimatedMah = parseEstimatedMah(text, opts.packageName);
+  const estimatedMah = parseEstimatedMah(text, opts.packageName, warnings);
   if (estimatedMah === null) {
     warnings.push(
       `could not find estimated mAh for package ${opts.packageName}`,
@@ -376,9 +425,11 @@ export async function main(args: string[]): Promise<number> {
     console.log(formatReport(report));
   }
   // Missing critical fields is a clear failure - we got garbled/incomplete input.
+  if (report.estimatedMah === null) {
+    return 1;
+  }
   if (
-    report.estimatedMah === null && report.durationMs === null &&
-    report.dischargePercent === null
+    report.durationMs === null && report.dischargePercent === null
   ) {
     console.error("error: no usable battery metrics found in input");
     return 1;

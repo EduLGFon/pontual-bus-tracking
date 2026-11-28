@@ -83,6 +83,47 @@ Deno.test("parseBatterystats rejects empty input", () => {
   );
 });
 
+Deno.test("parseBatterystats attributes mAh to the correct uid in multi-uid dump", async () => {
+  const text = await Deno.readTextFile(
+    new URL("./fixtures/batterystats-multiuid.txt", import.meta.url),
+  );
+  const report = parseBatterystats(text, {
+    packageName: "com.spotnik.pontual",
+  });
+  assertEquals(report.estimatedMah, 45.6);
+  assertEquals(report.durationMs, 5_400_000);
+  assert(report.mahPerHour !== null);
+  assertEquals(Math.round(report.mahPerHour * 10) / 10, 30.4);
+  assertEquals(report.warnings.length, 0);
+});
+
+Deno.test("parseBatterystats warns and fails on ambiguous uid attribution", () => {
+  const text = `Battery History (0% used, 1 used of 256KB, 1 strings):
+  System starts: 0
+Statistics since last charge:
+  Estimated power use (mAh):
+    Capacity: 4000, Computed drain: 100.0, actual drain: 100.0
+    Uid u0a100: 90.0 ( cpu=40.0 )
+    Uid u0a200: 45.6 ( cpu=18.2 )
+
+  Time on battery: 1h 0m 0s 000ms (100.0%) realtime, 1h 0m 0s 000ms (100.0%) uptime
+  Discharge: 2.5 percent
+
+  u0a100:
+    Proc com.spotnik.pontual:
+      CPU: 1m 0s 0ms usr + 0m 0s 0ms krn
+
+  u0a200:
+    Proc com.spotnik.pontual:
+      CPU: 2m 0s 0ms usr + 0m 0s 0ms krn
+`;
+  const report = parseBatterystats(text, {
+    packageName: "com.spotnik.pontual",
+  });
+  assertEquals(report.estimatedMah, null);
+  assert(report.warnings.some((w) => w.includes("multiple uid blocks")));
+});
+
 Deno.test("parseBatterystats rejects garbled input", () => {
   assertThrows(
     () =>
