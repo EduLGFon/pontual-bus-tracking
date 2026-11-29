@@ -48,7 +48,7 @@ void main() {
       expect(flat['source'], 'protomaps');
       expect(flat['source-layer'], 'buildings');
       final Map<String, dynamic> extrusion = _layer(style, 'buildings-3d');
-      expect(extrusion['source'], 'buildings');
+      expect(extrusion['source'], 'protomaps');
       expect(extrusion['source-layer'], 'buildings');
       expect(extrusion['minzoom'], 15);
     });
@@ -79,7 +79,7 @@ void main() {
     test('$path extrudes real footprints with a 5 m fallback', () {
       final Map<String, dynamic> extrusion = _layer(style, 'buildings-3d');
       expect(extrusion['type'], 'fill-extrusion');
-      expect(extrusion['source'], 'buildings');
+      expect(extrusion['source'], 'protomaps');
       expect(extrusion['source-layer'], 'buildings');
       expect(extrusion['minzoom'], 15);
       expect(extrusion['filter'], <dynamic>[
