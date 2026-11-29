@@ -561,8 +561,6 @@ class _LineScreenState extends ConsumerState<LineScreen>
   }) {
     if (_skipInitialFit) {
       _skipInitialFit = false;
-      _pendingInitialCenter = null;
-      _pendingInitialZoom = null;
       _didInitialFit = true;
       _initialFitHadVehicles = true;
       return;

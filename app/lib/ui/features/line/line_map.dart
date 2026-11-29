@@ -460,7 +460,7 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
       _map.move(viewer, neighbourhoodZoom);
       return;
     }
-    _map.move(mapBounds.center, cityZoom);
+    _map.move(cityFocusCenter, cityZoom);
   }
 
   @override
@@ -469,18 +469,6 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
     longitude: _map.camera.center.longitude,
     zoom: _map.camera.zoom,
   );
-
-  @override
-  CameraSnapshot? get camera => cameraSnapshot;
-
-  @override
-  CameraSnapshot? get snapshot => cameraSnapshot;
-
-  @override
-  CameraSnapshot? captureCamera() => cameraSnapshot;
-
-  @override
-  CameraSnapshot? getCameraSnapshot() => cameraSnapshot;
 
   /// Fits the camera to the live vehicles, else to the service-area bounds
   /// (city centre). Called on enter and when the map is first revealed,

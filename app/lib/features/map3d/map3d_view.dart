@@ -337,18 +337,6 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     );
   }
 
-  @override
-  CameraSnapshot? get camera => cameraSnapshot;
-
-  @override
-  CameraSnapshot? get snapshot => cameraSnapshot;
-
-  @override
-  CameraSnapshot? captureCamera() => cameraSnapshot;
-
-  @override
-  CameraSnapshot? getCameraSnapshot() => cameraSnapshot;
-
   void _toggleTheme() {
     setState(() {
       _mapDark = !_mapDark;

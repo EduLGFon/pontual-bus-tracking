@@ -32,10 +32,5 @@ abstract class MapCameraControls {
   void fitToContent({EdgeInsets padding = EdgeInsets.zero});
   void focusOnUserOrCity({EdgeInsets padding = EdgeInsets.zero});
 
-  CameraSnapshot? get cameraSnapshot;
-  CameraSnapshot? get camera;
-  CameraSnapshot? get snapshot;
-
-  CameraSnapshot? captureCamera();
-  CameraSnapshot? getCameraSnapshot();
+  CameraSnapshot get cameraSnapshot;
 }
