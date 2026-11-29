@@ -71,4 +71,35 @@ void main() {
     await tester.pump();
     expect(find.byType(PolylineLayer<Object>), findsNWidgets(2));
   });
+
+  testWidgets('no viewer opens at the city focus centre', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: pontualLightTheme(),
+        home: Scaffold(
+          body: LineMap(
+            lineKey: 'seven',
+            vehicles: const <VehicleVM>[],
+            tileUrlTemplate: 'https://tile.example/{z}/{x}/{y}.png',
+            httpClient: MockClient(
+              (_) async => http.Response.bytes(<int>[], 404),
+            ),
+            onPan: () {},
+            onLocateViewer: () {},
+            onLocateBus: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    expect(state.mapController.camera.center.latitude, closeTo(-18.7190, 1e-6));
+    expect(
+      state.mapController.camera.center.longitude,
+      closeTo(-39.8565, 1e-6),
+    );
+    expect(state.mapController.camera.zoom, cityZoom);
+    final snap = state.cameraSnapshot;
+    expect(snap.latitude, closeTo(-18.7190, 1e-6));
+  });
 }

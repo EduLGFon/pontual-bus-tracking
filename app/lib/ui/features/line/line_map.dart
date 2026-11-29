@@ -32,6 +32,9 @@ const int maxMarkers = 20;
 /// Zoom of the city-centre fallback: wide enough to show the served area.
 const double cityZoom = 13;
 
+/// Centre used for the no-viewer initial focus (Centro/Sernamby).
+const LatLng cityFocusCenter = LatLng(-18.7190, -39.8565);
+
 /// Zoom of the viewer recenter: close enough to read streets, wide enough
 /// to see the whole neighbourhood around the viewer dot.
 const double neighbourhoodZoom = 14;
@@ -103,6 +106,8 @@ class LineMap extends StatefulWidget {
     this.personalStopLabel,
     this.panned = false,
     this.controlsBottomPadding = Space.x3,
+    this.initialCenter,
+    this.initialZoom,
     this.modeSwitch,
     super.key,
   });
@@ -173,6 +178,14 @@ class LineMap extends StatefulWidget {
   /// Distance of the recenter control from the bottom of the map, so the
   /// sheet or the dock never hides it.
   final double controlsBottomPadding;
+
+  /// Optional initial camera centre, used when restoring a view across a
+  /// 2D/3D mode switch. When null the map picks the viewer or the city
+  /// centre.
+  final LatLng? initialCenter;
+
+  /// Optional initial zoom, paired with [initialCenter].
+  final double? initialZoom;
 
   /// Called when the user drags the map.
   final VoidCallback onPan;
@@ -390,7 +403,7 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
       _map.move(viewer, neighbourhoodZoom);
       return;
     }
-    _map.move(mapBounds.center, cityZoom);
+    _map.move(cityFocusCenter, cityZoom);
   }
 
   /// Centres the bus closest to the viewer at street zoom. Without a
@@ -400,7 +413,7 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
   @override
   void centerOnClosestBus() {
     if (widget.vehicles.isEmpty) {
-      _map.move(mapBounds.center, cityZoom);
+      _map.move(cityFocusCenter, cityZoom);
       return;
     }
     final LatLng reference = widget.viewerPosition ?? _map.camera.center;
@@ -436,6 +449,38 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
       _map.move(stop, vehicleFocusZoom);
     }
   }
+
+  /// Focuses on the viewer at neighbourhood zoom, or the city centre at city
+  /// zoom when no viewer position is known. Honours the sheet padding by
+  /// being the entry point used for the initial focus.
+  @override
+  void focusOnUserOrCity({EdgeInsets padding = EdgeInsets.zero}) {
+    final LatLng? viewer = widget.viewerPosition;
+    if (viewer != null) {
+      _map.move(viewer, neighbourhoodZoom);
+      return;
+    }
+    _map.move(mapBounds.center, cityZoom);
+  }
+
+  @override
+  CameraSnapshot get cameraSnapshot => CameraSnapshot(
+    latitude: _map.camera.center.latitude,
+    longitude: _map.camera.center.longitude,
+    zoom: _map.camera.zoom,
+  );
+
+  @override
+  CameraSnapshot? get camera => cameraSnapshot;
+
+  @override
+  CameraSnapshot? get snapshot => cameraSnapshot;
+
+  @override
+  CameraSnapshot? captureCamera() => cameraSnapshot;
+
+  @override
+  CameraSnapshot? getCameraSnapshot() => cameraSnapshot;
 
   /// Fits the camera to the live vehicles, else to the service-area bounds
   /// (city centre). Called on enter and when the map is first revealed,
@@ -502,7 +547,11 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
               mapController: _map,
               options: MapOptions(
                 initialCenter: _initialCenter(),
-                initialZoom: cityZoom,
+                initialZoom:
+                    widget.initialZoom ??
+                    (widget.viewerPosition != null
+                        ? neighbourhoodZoom
+                        : cityZoom),
                 minZoom: mapMinZoom,
                 maxZoom: mapMaxZoom,
                 cameraConstraint: CameraConstraint.contain(bounds: mapBounds),
@@ -666,15 +715,14 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
   /// location found, permission missing, lookup still loading, map just
   /// opened.
   LatLng _initialCenter() {
+    if (widget.initialCenter != null) {
+      return widget.initialCenter!;
+    }
     final LatLng? viewer = widget.viewerPosition;
     if (viewer != null) {
       return viewer;
     }
-    if (widget.vehicles.isNotEmpty) {
-      final VehicleVM first = widget.vehicles.first;
-      return LatLng(first.lat, first.lng);
-    }
-    return mapBounds.center;
+    return cityFocusCenter;
   }
 
   /// Colour of the route line, taken from the deterministic line palette.
