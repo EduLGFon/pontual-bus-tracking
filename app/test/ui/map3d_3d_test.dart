@@ -3,10 +3,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 
 void main() {
-  test('tilt visible only at zoom >= 15 and not data saver', () {
-    expect(map3dTiltVisible(14.9, false), isFalse);
+  test('tilt visible whenever not data saver', () {
+    expect(map3dTiltVisible(14.9, false), isTrue);
     expect(map3dTiltVisible(15.0, false), isTrue);
     expect(map3dTiltVisible(15.0, true), isFalse);
+    expect(map3dTiltVisible(false), isTrue);
+    expect(map3dTiltVisible(true), isFalse);
   });
 
   test('tilt target is 45 when not tilted', () {

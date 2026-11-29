@@ -202,7 +202,7 @@ void main() {
       }
     }
     expect(byId['buildings'], 'protomaps');
-    expect(byId['buildings-3d'], 'buildings');
+    expect(byId['buildings-3d'], 'protomaps');
   });
 
   testWidgets('overlay credit is visible and announced', (tester) async {

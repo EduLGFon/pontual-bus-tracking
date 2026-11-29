@@ -191,7 +191,7 @@
     {
       "id": "buildings-3d",
       "type": "fill-extrusion",
-      "source": "buildings",
+      "source": "protomaps",
       "source-layer": "buildings",
       "minzoom": 15,
       "filter": ["==", ["get", "kind"], "building"],
