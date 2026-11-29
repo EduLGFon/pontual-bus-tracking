@@ -27,6 +27,7 @@ import 'package:pontual/ui/features/home/home_providers.dart';
 import 'package:pontual/ui/features/home/shortcut_sheet.dart';
 import 'package:pontual/ui/features/lines/favorites_store_bridge.dart';
 import 'package:pontual/ui/features/settings/android_app_download_row.dart';
+import 'package:pontual/ui/features/settings/offline_pack_section.dart';
 import 'package:pontual/ui/features/settings/settings_section.dart';
 import 'package:pontual/ui/models/certainty.dart';
 import 'package:pontual/ui/shell/toast_host.dart';
@@ -124,6 +125,9 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            // Native-only: renders nothing on web and on unsupported
+            // platforms. The controller refreshes once when it mounts.
+            const OfflinePackSection(),
             SettingsSection(
               title: UiStrings.sectionPrivacyHelp,
               subtitle: UiStrings.privacySummary,
