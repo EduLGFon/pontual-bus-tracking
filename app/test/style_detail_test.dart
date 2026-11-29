@@ -62,6 +62,8 @@ void main() {
       for (final String id in <String>[
         'buildings',
         'buildings-3d',
+        'buildings-dense',
+        'buildings-dense-3d',
         'landuse-detail',
         'water-labels',
         'roads-labels',
@@ -72,6 +74,16 @@ void main() {
       expect(
         layers.indexOf(_layer(style, 'buildings-3d')),
         greaterThan(layers.indexOf(_layer(style, 'buildings'))),
+        reason: path,
+      );
+      expect(
+        layers.indexOf(_layer(style, 'buildings-dense')),
+        greaterThan(layers.indexOf(_layer(style, 'buildings-3d'))),
+        reason: path,
+      );
+      expect(
+        layers.indexOf(_layer(style, 'buildings-dense-3d')),
+        greaterThan(layers.indexOf(_layer(style, 'buildings-dense'))),
         reason: path,
       );
     });
@@ -101,6 +113,39 @@ void main() {
       ]);
       expect(paint['fill-extrusion-opacity'], 1);
     });
+
+    test(
+      '$path defines dense overlay layers from the Microsoft buildings source',
+      () {
+        final Map<String, dynamic> flat = _layer(style, 'buildings-dense');
+        expect(flat['type'], 'fill');
+        expect(flat['source'], 'buildings');
+        expect(flat['source-layer'], 'buildings');
+        expect(flat['minzoom'], 13);
+
+        final Map<String, dynamic> extrusion = _layer(
+          style,
+          'buildings-dense-3d',
+        );
+        expect(extrusion['type'], 'fill-extrusion');
+        expect(extrusion['source'], 'buildings');
+        expect(extrusion['source-layer'], 'buildings');
+        expect(extrusion['minzoom'], 15);
+        final Map<String, dynamic> paint =
+            extrusion['paint'] as Map<String, dynamic>;
+        expect(paint['fill-extrusion-height'], <dynamic>[
+          'coalesce',
+          <dynamic>['get', 'height'],
+          5,
+        ]);
+        expect(paint['fill-extrusion-base'], <dynamic>[
+          'coalesce',
+          <dynamic>['get', 'min_height'],
+          0,
+        ]);
+        expect(paint['fill-extrusion-opacity'], 1);
+      },
+    );
 
     test('$path labels named orientation POIs at z15', () {
       final Map<String, dynamic> pois = _layer(style, 'poi-labels');

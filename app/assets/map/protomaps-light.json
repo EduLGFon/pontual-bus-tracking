@@ -203,6 +203,27 @@
       }
     },
     {
+      "id": "buildings-dense",
+      "type": "fill",
+      "source": "buildings",
+      "source-layer": "buildings",
+      "minzoom": 13,
+      "paint": { "fill-color": "#DDDACE", "fill-outline-color": "#CDCAB9" }
+    },
+    {
+      "id": "buildings-dense-3d",
+      "type": "fill-extrusion",
+      "source": "buildings",
+      "source-layer": "buildings",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#D0CCBF",
+        "fill-extrusion-height": ["coalesce", ["get", "height"], 5],
+        "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
+        "fill-extrusion-opacity": 1
+      }
+    },
+    {
       "id": "boundaries",
       "type": "line",
       "source": "protomaps",
