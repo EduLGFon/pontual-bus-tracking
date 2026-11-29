@@ -18,7 +18,9 @@ Format: Keep a Changelog. Current app version: `0.3.1`.
 - Timetable: `TimeRail` is now a non-scrolling `Column` of naturally sized rows; minute chips size to content; next-hour auto-reveal once per day/origin via `GlobalKey` + `Scrollable.ensureVisible(alignment: 0.33, 200 ms easeOutCubic)`, with a reduced-motion jump; works in the tab list and the line-sheet parent list. See D144.
 - Map stops: stop dots grow to 14 dp with a 22 dp ring; map-level nearest-stop tap within 24 dp at zoom 15+, so 50 m neighbours open their own sheet; the green personal stop resolves to the merged `GlobalStop` and opens the same sheet. See D145.
 - Docs: synced ARCHITECTURE.md 6.5, README.md, docs/data-learning.md, docs/ui/UI_SPEC.md, docs/ui/stops.md and CHANGELOG.md with D143-D145. See D146.
-- Mapa: modo 3D opcional na tela da linha, com o mapa 2D atual como padrão. Inclina a 45 graus no zoom de rua, rótulos e pontos de referencia mais ricos, dados e fontes hospedados no próprio servidor. Sem contas ou anúncios. Veja D147-D153.
+- Mapa: modo 3D opcional na tela da linha, com o mapa 2D atual como padrão. Inclina a 45 graus no zoom de rua, rótulos e pontos de referência mais ricos, dados e fontes hospedados no próprio servidor. Sem contas ou anúncios. Veja D147-D153.
+- Mapa 3D: rótulos passam a usar o arquivo local de glifos no desenvolvimento, o enquadramento respeita a margem da folha e o worker web passa a vir do próprio app. Veja D156.
+- Mapa offline opcional no Android: download da cidade 3D (43.588.635 bytes) com progresso e retomada por intervalos HTTP, exclusão e opção de tentar novamente em caso de falha; sem o arquivo, os mapas 2D e 3D continuam online. Na web a opção não aparece e o mapa segue lendo por intervalos. Veja D154.
 
 ## [Unreleased] - 0.3.1
 
