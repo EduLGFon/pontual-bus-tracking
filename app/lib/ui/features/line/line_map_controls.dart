@@ -46,7 +46,7 @@ class MapBackButton extends StatelessWidget {
   }
 }
 
-/// The one top-right overlay rail: mode switch, OSM chip, buildings credit
+/// The one top-right overlay rail: OSM chip, buildings credit, mode switch
 /// and tilt, in that order, end aligned with 8 dp gaps inside the safe area.
 /// The OSM chip is always a rail child, so the attribution can never be
 /// covered by another control.
@@ -71,9 +71,9 @@ class MapTopRightRail extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final List<Widget> items = <Widget>[
-      ?modeSwitch,
       const MapAttributionChip(),
       ?buildingsCredit,
+      ?modeSwitch,
       ?tilt,
     ];
     return Positioned(
