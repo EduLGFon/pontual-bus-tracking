@@ -2,7 +2,7 @@
 library;
 
 // Widget tests for the single top-right overlay rail of the line map: the
-// rail children never overlap, the mode switch sits above the OSM chip, and
+// rail children never overlap, the watermarks sit above the mode switch, and
 // the layout survives 320 dp at 2x text. No map engine is mounted.
 import 'dart:ui' show SemanticsAction;
 
@@ -77,7 +77,7 @@ void main() {
     SharedPreferences.setMockInitialValues(<String, Object>{});
   });
 
-  testWidgets('mode switch sits above the OSM chip at 320 dp and 2x text', (
+  testWidgets('top-right rail order at 320 dp and 2x text', (
     WidgetTester tester,
   ) async {
     tester.view.physicalSize = _narrow;
@@ -85,28 +85,54 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.pumpWidget(_harness(textScale: 2, topInset: 24));
+    await tester.pumpWidget(
+      _harness(textScale: 2, topInset: 24, withBuildings: true, withTilt: true),
+    );
     await tester.pump();
 
     expect(tester.takeException(), isNull);
     expect(find.byType(MapModeSwitch), findsOneWidget);
     expect(find.byType(MapAttributionChip), findsOneWidget);
+    expect(find.byType(Map3dBuildingsAttribution), findsOneWidget);
+    expect(find.byType(Map3dTiltButton), findsOneWidget);
 
-    final Rect switchRect = tester.getRect(find.byType(MapModeSwitch));
     final Rect chipRect = tester.getRect(find.byType(MapAttributionChip));
+    final Rect creditRect = tester.getRect(
+      find.byType(Map3dBuildingsAttribution),
+    );
+    final Rect switchRect = tester.getRect(find.byType(MapModeSwitch));
+    final Rect tiltRect = tester.getRect(find.byType(Map3dTiltButton));
 
-    // Safe area on top of the 8 dp margin.
-    expect(switchRect.top, moreOrLessEquals(32, epsilon: 0.5));
-    // End aligned with the 8 dp right margin.
-    expect(switchRect.right, moreOrLessEquals(312, epsilon: 0.5));
+    // Safe area on top of the 8 dp margin; end aligned with the 8 dp right
+    // margin.
+    expect(chipRect.top, moreOrLessEquals(32, epsilon: 0.5));
     expect(chipRect.right, moreOrLessEquals(312, epsilon: 0.5));
-    // Above, with the rail gap between the hit boxes.
-    expect(chipRect.top, greaterThanOrEqualTo(switchRect.bottom));
+    expect(creditRect.right, moreOrLessEquals(312, epsilon: 0.5));
+    expect(switchRect.right, moreOrLessEquals(312, epsilon: 0.5));
+    expect(tiltRect.right, moreOrLessEquals(312, epsilon: 0.5));
+
+    _expectNoOverlap(<Rect>[chipRect, creditRect, switchRect, tiltRect]);
+
+    // Watermarks above the mode switch, the switch above the tilt: top to
+    // bottom.
+    expect(chipRect.bottom, lessThanOrEqualTo(creditRect.top));
+    expect(creditRect.bottom, lessThanOrEqualTo(switchRect.top));
+    expect(switchRect.bottom, lessThanOrEqualTo(tiltRect.top));
+
+    // 8 dp rail gap between the hit boxes, top to bottom.
     expect(
-      chipRect.top - switchRect.bottom,
+      creditRect.top - chipRect.bottom,
       moreOrLessEquals(Space.x2, epsilon: 0.5),
     );
-    expect(switchRect.overlaps(chipRect), isFalse);
+    expect(
+      switchRect.top - creditRect.bottom,
+      moreOrLessEquals(Space.x2, epsilon: 0.5),
+    );
+    expect(
+      tiltRect.top - switchRect.bottom,
+      moreOrLessEquals(Space.x2, epsilon: 0.5),
+    );
+
     // The chip grows instead of clipping when the text scales up.
     expect(chipRect.height, greaterThanOrEqualTo(28));
   });
@@ -126,24 +152,24 @@ void main() {
 
     expect(tester.takeException(), isNull);
 
-    final Rect switchRect = tester.getRect(find.byType(MapModeSwitch));
     final Rect chipRect = tester.getRect(find.byType(MapAttributionChip));
     final Rect creditRect = tester.getRect(
       find.byType(Map3dBuildingsAttribution),
     );
+    final Rect switchRect = tester.getRect(find.byType(MapModeSwitch));
     final Rect tiltRect = tester.getRect(find.byType(Map3dTiltButton));
 
-    _expectNoOverlap(<Rect>[switchRect, chipRect, creditRect, tiltRect]);
+    _expectNoOverlap(<Rect>[chipRect, creditRect, switchRect, tiltRect]);
 
-    // Top to bottom: switch, OSM chip, buildings credit, tilt.
-    expect(switchRect.bottom, lessThanOrEqualTo(chipRect.top));
+    // Top to bottom: OSM chip, buildings credit, mode switch, tilt.
     expect(chipRect.bottom, lessThanOrEqualTo(creditRect.top));
-    expect(creditRect.bottom, lessThanOrEqualTo(tiltRect.top));
+    expect(creditRect.bottom, lessThanOrEqualTo(switchRect.top));
+    expect(switchRect.bottom, lessThanOrEqualTo(tiltRect.top));
 
     for (final Rect rect in <Rect>[
-      switchRect,
       chipRect,
       creditRect,
+      switchRect,
       tiltRect,
     ]) {
       expect(rect.left, greaterThanOrEqualTo(0));
