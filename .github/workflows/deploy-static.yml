@@ -134,6 +134,21 @@ jobs:
           deno task map-bbox
           deno task map-extract ../build/sao_mateus.pmtiles
           deno task map-verify ../build/sao_mateus.pmtiles
+      - name: Build buildings overlay
+        working-directory: tools
+        run: |
+          # Microsoft GlobalMLBuildingFootprints 2026-11-12, CDLA-Permissive-2.0.
+          # Generated at deploy time; never committed.
+          sudo apt-get update
+          sudo apt-get install -y build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe /tmp/tippecanoe-src
+          make -j"$(nproc)" -C /tmp/tippecanoe-src
+          export TIPPECANOE_BIN=/tmp/tippecanoe-src/tippecanoe
+          export PATH="/tmp:$PATH"
+          export PMTILES_BIN=/tmp/pmtiles
+          TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/buildings/build.ts --cache-dir /tmp/buildings-cache --output ../build/buildings.pmtiles --geojson /tmp/buildings.geojson
+          test "$(stat -c%s ../build/buildings.pmtiles)" -le 12582912
+          pmtiles verify ../build/buildings.pmtiles
       - name: Assemble Pages directory
         run: |
           rm -rf pages && mkdir -p pages/data pages/maps
@@ -143,6 +158,8 @@ jobs:
             cp build/stops.*.json pages/data/
           fi
           cp build/sao_mateus.pmtiles pages/maps/
+          # Microsoft GlobalMLBuildingFootprints 2026-11-12, CDLA-Permissive-2.0; generated, never committed.
+          cp build/buildings.pmtiles pages/maps/
           cp pages/index.html pages/404.html
           touch pages/.nojekyll
           ls pages/data pages/maps
