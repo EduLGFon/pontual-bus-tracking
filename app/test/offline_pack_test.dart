@@ -206,7 +206,11 @@ void main() {
 
   test('refresh reports ready only for a valid final archive', () async {
     makeBackend(_FakePackClient((_) => _response(archive, 200)));
-    expect((await backend.refresh()).status, OfflinePackStatus.idle);
+    final OfflinePackState missing = await backend.refresh();
+    expect(missing.status, OfflinePackStatus.idle);
+    expect(missing.bytesReceived, 0);
+    expect(missing.totalBytes, 0);
+    expect(missing.errorMessage, isNull);
 
     finalFile().writeAsBytesSync(archive);
     final OfflinePackState ready = await backend.refresh();
@@ -214,8 +218,36 @@ void main() {
     expect(ready.bytesReceived, archive.length);
 
     finalFile().writeAsBytesSync(<int>[1, 2, 3]);
-    expect((await backend.refresh()).status, OfflinePackStatus.idle);
+    final OfflinePackState corrupt = await backend.refresh();
+    expect(corrupt.status, OfflinePackStatus.idle);
+    expect(corrupt.bytesReceived, 0);
+    expect(corrupt.errorMessage, isNull);
+
+    finalFile().writeAsBytesSync(archive.sublist(0, archive.length - 1));
+    final OfflinePackState shortFile = await backend.refresh();
+    expect(shortFile.status, OfflinePackStatus.idle);
+    expect(shortFile.errorMessage, isNull);
   });
+
+  test(
+    'a corrupt final is idle and can be replaced by a fresh start',
+    () async {
+      final _FakePackClient client = _FakePackClient(
+        (_) => _response(archive, 200),
+      );
+      makeBackend(client);
+      finalFile().writeAsBytesSync(<int>[1, 2, 3]);
+      expect((await backend.refresh()).status, OfflinePackStatus.idle);
+      expect(partFile().existsSync(), isFalse);
+
+      final List<OfflinePackState> states = <OfflinePackState>[];
+      await backend.start(states.add);
+
+      expect(states.last.status, OfflinePackStatus.ready);
+      expect(finalFile().readAsBytesSync(), archive);
+      expect(partFile().existsSync(), isFalse);
+    },
+  );
 
   test('controller cancels the active stream and keeps progress', () async {
     final StreamController<List<int>> body = StreamController<List<int>>();

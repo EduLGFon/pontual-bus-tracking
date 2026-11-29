@@ -61,11 +61,12 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
   @override
   Future<OfflinePackState> refresh() async {
     final Directory? dir = await _resolveDirectory();
-    if (dir == null) return _error('Map storage unavailable');
+    if (dir == null) return const OfflinePackState();
     final File file = File(_filePath(dir));
     try {
+      if (!file.existsSync()) return const OfflinePackState();
       final int length = file.lengthSync();
-      if (length <= 0 || !_hasMagic(file)) {
+      if (length <= 0 || length != expectedBytes || !_hasMagic(file)) {
         return const OfflinePackState();
       }
       return OfflinePackState(
@@ -73,8 +74,9 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
         bytesReceived: length,
         totalBytes: length,
       );
-    } catch (e) {
-      return _error(_message(e));
+    } catch (_) {
+      // Missing, unreadable or corrupt file: simply not downloaded yet.
+      return const OfflinePackState();
     }
   }
 
