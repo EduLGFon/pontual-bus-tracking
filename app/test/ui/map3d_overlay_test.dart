@@ -193,11 +193,14 @@ void main() {
         style['sources'] as Map<String, dynamic>;
     expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
     expect(styleHasNoThirdPartyHosts(style), isTrue);
-    final Map<String, String> byId = <String, String>{
-      for (final dynamic layer in style['layers'] as List<dynamic>)
-        (layer as Map<String, dynamic>)['id'] as String:
-            layer['source'] as String,
-    };
+    final Map<String, String> byId = <String, String>{};
+    for (final dynamic layer in style['layers'] as List<dynamic>) {
+      final Map<String, dynamic> entry = layer as Map<String, dynamic>;
+      final Object? source = entry['source'];
+      if (source is String) {
+        byId[entry['id'] as String] = source;
+      }
+    }
     expect(byId['buildings'], 'protomaps');
     expect(byId['buildings-3d'], 'buildings');
   });

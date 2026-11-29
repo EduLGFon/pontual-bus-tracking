@@ -20,6 +20,8 @@ class Map3dBuildingsAttribution extends StatelessWidget {
     final colors = context.colors;
     return Semantics(
       label: map3dBuildingsAttribution,
+      container: true,
+      excludeSemantics: true,
       child: Container(
         constraints: BoxConstraints(
           maxWidth: MediaQuery.sizeOf(context).width - Space.x6,
