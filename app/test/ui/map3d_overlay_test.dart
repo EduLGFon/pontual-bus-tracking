@@ -1,11 +1,15 @@
 @TestOn('vm')
 library;
 
-// Pure math tests for the 3D overlay parity. No platform view is mounted.
+// Pure math and style-wiring tests for the 3D overlay parity. No platform
+// view is mounted.
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pontual/features/map/offline_map.dart';
+import 'package:pontual/features/map3d/map3d_attribution.dart';
 import 'package:pontual/features/map3d/map3d_loader.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 import 'package:pontual/features/map3d/map3d_style.dart';
@@ -160,6 +164,58 @@ void main() {
     final String? url = await offlineArchiveFileUrl(directory: dir);
     expect(url, Uri.file(file.absolute.path).toString());
     expect(resolvePmtilesUrl(url!), url);
+  });
+
+  test('buildings URL defaults to own host and honors the define', () {
+    expect(
+      map3dDefaultBuildingsUrl,
+      'https://pontual.spotnik.space/maps/buildings.pmtiles',
+    );
+    expect(
+      resolveMap3dBuildingsUrl(),
+      map3dBuildingsUrlOverride.isEmpty
+          ? map3dDefaultBuildingsUrl
+          : map3dBuildingsUrlOverride,
+    );
+  });
+
+  test('overlay substitution keeps both sources when the archive 404s', () {
+    final String raw = File('assets/map/protomaps-light.json')
+        .readAsStringSync();
+    final String substituted = substitutePmtilesUrl(
+      raw,
+      'file:///data/sao_mateus.pmtiles',
+      buildingsUrl: 'https://pontual.spotnik.space/maps/missing.pmtiles',
+    );
+    final Map<String, dynamic> style =
+        jsonDecode(substituted) as Map<String, dynamic>;
+    final Map<String, dynamic> sources =
+        style['sources'] as Map<String, dynamic>;
+    expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
+    expect(styleHasNoThirdPartyHosts(style), isTrue);
+    final Map<String, String> byId = <String, String>{};
+    for (final dynamic layer in style['layers'] as List<dynamic>) {
+      final Map<String, dynamic> entry = layer as Map<String, dynamic>;
+      final Object? source = entry['source'];
+      if (source is String) {
+        byId[entry['id'] as String] = source;
+      }
+    }
+    expect(byId['buildings'], 'protomaps');
+    expect(byId['buildings-3d'], 'buildings');
+  });
+
+  testWidgets('overlay credit is visible and announced', (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(body: Center(child: Map3dBuildingsAttribution())),
+      ),
+    );
+    expect(find.text(map3dBuildingsAttribution), findsOneWidget);
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pump();
+    expect(find.bySemanticsLabel(map3dBuildingsAttribution), findsOneWidget);
+    handle.dispose();
   });
 
   test('line screen loads the deferred 3D library through the cache', () {

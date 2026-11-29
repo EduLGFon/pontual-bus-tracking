@@ -10,6 +10,7 @@ import 'package:maplibre/maplibre.dart';
 import 'package:pontual/core/geo/geo.dart' as geo;
 import 'package:pontual/domain/learning/global_stop.dart';
 import 'package:pontual/features/map/tile_source.dart';
+import 'package:pontual/features/map3d/map3d_attribution.dart';
 import 'package:pontual/features/map3d/map_camera_controls.dart';
 import 'package:pontual/features/map3d/map3d_math.dart';
 import 'package:pontual/features/map3d/map3d_style.dart';
@@ -27,6 +28,15 @@ import 'package:pontual/ui/features/line/line_map.dart'
     show cityZoom, neighbourhoodZoom, vehicleFocusZoom;
 import 'package:pontual/ui/models/vehicle_vm.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
+
+/// Height of the shared OSM chip (see line_map_controls.dart).
+const double _osmAttributionHeight = 28;
+
+/// Gap between the stacked top-right attribution pills.
+const double _attributionGap = 4;
+
+/// Diameter of the shared circular map buttons.
+const double _mapCircleButtonSize = 44;
 
 /// Opt-in 3D map view. Mounts only when the mode is 3D.
 class Map3dView extends StatefulWidget {
@@ -545,8 +555,23 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
             const MapBackButton(),
             const MapAttributionChip(),
             Positioned(
-              top: Space.x12 + MediaQuery.paddingOf(context).top,
-              right: Space.x2,
+              top:
+                  Space.x3 +
+                  _osmAttributionHeight +
+                  _attributionGap +
+                  MediaQuery.paddingOf(context).top,
+              right: Space.x3,
+              child: const Map3dBuildingsAttribution(),
+            ),
+            // Placed under the back button: the right edge is reserved for
+            // the stacked OSM and Microsoft attribution chips.
+            Positioned(
+              top:
+                  Space.x3 +
+                  _mapCircleButtonSize +
+                  Space.x2 +
+                  MediaQuery.paddingOf(context).top,
+              left: Space.x3,
               child: MapCircleButton(
                 icon: _mapDark ? Icons.light_mode : Icons.dark_mode,
                 semanticLabel: _mapDark ? 'Mapa claro' : 'Mapa escuro',

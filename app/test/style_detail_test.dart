@@ -29,11 +29,28 @@ void main() {
       expect(File(path).statSync().size, lessThan(_maxStyleBytes));
       final Map<String, dynamic> sources =
           style['sources'] as Map<String, dynamic>;
-      expect(sources.keys.toList(), <String>['protomaps']);
+      expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
       expect(
         (sources['protomaps'] as Map<String, dynamic>)['url'],
         'pmtiles://{PMTILES_URL}',
       );
+      final Map<String, dynamic> overlay =
+          sources['buildings'] as Map<String, dynamic>;
+      expect(overlay['type'], 'vector');
+      expect(overlay['url'], 'pmtiles://{BUILDINGS_URL}');
+      expect(overlay['maxzoom'], 15);
+      expect(overlay['attribution'], contains('Microsoft'));
+    });
+
+    test('$path keeps the flat buildings on the basemap source', () {
+      final Map<String, dynamic> flat = _layer(style, 'buildings');
+      expect(flat['type'], 'fill');
+      expect(flat['source'], 'protomaps');
+      expect(flat['source-layer'], 'buildings');
+      final Map<String, dynamic> extrusion = _layer(style, 'buildings-3d');
+      expect(extrusion['source'], 'buildings');
+      expect(extrusion['source-layer'], 'buildings');
+      expect(extrusion['minzoom'], 15);
     });
 
     test('$path has detail layers for buildings, streets and POIs', () {
@@ -62,7 +79,7 @@ void main() {
     test('$path extrudes real footprints with a 5 m fallback', () {
       final Map<String, dynamic> extrusion = _layer(style, 'buildings-3d');
       expect(extrusion['type'], 'fill-extrusion');
-      expect(extrusion['source'], 'protomaps');
+      expect(extrusion['source'], 'buildings');
       expect(extrusion['source-layer'], 'buildings');
       expect(extrusion['minzoom'], 15);
       expect(extrusion['filter'], <dynamic>[

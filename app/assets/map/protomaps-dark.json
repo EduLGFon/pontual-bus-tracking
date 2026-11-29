@@ -3,7 +3,7 @@
   "name": "Pontual dark (Protomaps schema)",
   "metadata": {
     "pontual:schema": "protomaps-basemap-v4",
-    "pontual:licenses": "Map data (c) OpenStreetMap contributors (ODbL). Style: CC0, no third-party hosts.",
+    "pontual:licenses": "Map data (c) OpenStreetMap contributors (ODbL). Buildings (c) Microsoft e contribuidores (CDLA-Permissive-2.0). Style: CC0, no third-party hosts.",
     "pontual:glyphs-note": "The renderer resolves the relative glyph template against the configured map host; glyph files must be hosted with the archive, never on a third-party host."
   },
   "glyphs": "fonts/{fontstack}/{range}.pbf",
@@ -12,6 +12,12 @@
       "type": "vector",
       "url": "pmtiles://{PMTILES_URL}",
       "attribution": "© OpenStreetMap contributors",
+      "maxzoom": 15
+    },
+    "buildings": {
+      "type": "vector",
+      "url": "pmtiles://{BUILDINGS_URL}",
+      "attribution": "© Microsoft e contribuidores (CDLA-Permissive-2.0)",
       "maxzoom": 15
     }
   },
@@ -185,7 +191,7 @@
     {
       "id": "buildings-3d",
       "type": "fill-extrusion",
-      "source": "protomaps",
+      "source": "buildings",
       "source-layer": "buildings",
       "minzoom": 15,
       "filter": ["==", ["get", "kind"], "building"],

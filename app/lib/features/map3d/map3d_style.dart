@@ -1,5 +1,7 @@
 // Loads the bundled MapLibre style for the 3D map and resolves the PMTiles
-// URL against the deployed static host (or a local offline file when present).
+// URLs against the deployed static host (or a local offline file when
+// present). The buildings overlay is a separate source: a 404 leaves the
+// basemap and its flat buildings intact, so this loader never probes it.
 import 'dart:convert';
 import 'dart:ui' show Brightness;
 
@@ -9,7 +11,25 @@ import 'package:maplibre/maplibre.dart' show MapStyle, MapStyleJson;
 import 'package:pontual/features/map/offline_map.dart';
 
 /// Deployed static host for the city PMTiles file. No third-party host.
-const String map3dDeployedBase = 'https://pontual.spotnik.space';
+const String map3dDeployedBase = ownMapHost;
+
+/// Microsoft buildings overlay on our own host. Kept as a separate source
+/// so a failed request cannot hide the Protomaps basemap.
+const String map3dDefaultBuildingsUrl =
+    'https://pontual.spotnik.space/maps/buildings.pmtiles';
+
+/// Compile-time override for QA and local builds. Empty means use the
+/// deployed default; any value is used verbatim by the renderer.
+const String map3dBuildingsUrlOverride = String.fromEnvironment(
+  'MAP3D_BUILDINGS_URL',
+);
+
+/// Resolves the buildings overlay URL: the compile-time define wins when
+/// set, otherwise the deployed own-host archive is used.
+String resolveMap3dBuildingsUrl() {
+  const String override = map3dBuildingsUrlOverride;
+  return override.isNotEmpty ? override : map3dDefaultBuildingsUrl;
+}
 
 /// Glyph path served by the app on every platform. On web the vendored PBFs
 /// live next to the app bundle, so a relative URL avoids the undeployed host.
@@ -51,7 +71,11 @@ Future<MapStyle> loadMap3dStyle(
   final String raw = await rootBundle.loadString(asset);
   final String base = resolveMap3dPmtilesBase(localFileUrl: localFileUrl);
   final String url = resolvePmtilesUrl(base);
-  final String substituted = substitutePmtilesUrl(raw, url);
+  final String substituted = substitutePmtilesUrl(
+    raw,
+    url,
+    buildingsUrl: resolveMap3dBuildingsUrl(),
+  );
   final Map<String, dynamic> decoded =
       jsonDecode(substituted) as Map<String, dynamic>;
   decoded['glyphs'] = resolveMap3dGlyphs(isWeb: isWeb ?? kIsWeb);

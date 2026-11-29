@@ -1,9 +1,10 @@
 // Offline map configuration. Selects the bundled MapLibre style matching
 // the app theme and resolves the city PMTiles location per platform.
-// The styles use only the Protomaps basemap schema (v4) and bundled
-// glyphs: no runtime request to any third-party tile, font or sprite
-// host. The renderer integration lands behind this seam; until then the
-// app keeps the OSM raster fallback. See docs/maps.md and DECISIONS.md D29.
+// The styles use the Protomaps basemap schema (v4), bundled glyphs and an
+// optional Microsoft buildings overlay: no runtime request to any
+// third-party tile, font or sprite host. The renderer integration lands
+// behind this seam; until then the app keeps the OSM raster fallback.
+// See docs/maps.md and DECISIONS.md D29.
 import 'package:material_ui/material_ui.dart';
 
 /// Bundled city tiles, copied to app storage on first run on Android
@@ -30,6 +31,14 @@ const String offlineFontStack = 'Noto Sans Regular';
 /// Placeholder in the style JSON replaced with the real tiles URL.
 const String pmtilesUrlToken = '{PMTILES_URL}';
 
+/// Placeholder replaced with the Microsoft buildings overlay URL. The
+/// overlay is a separate source: if it fails to load, the basemap and its
+/// flat buildings keep rendering.
+const String buildingsUrlToken = '{BUILDINGS_URL}';
+
+/// Our own static host for map assets. No third party is involved.
+const String ownMapHost = 'https://pontual.spotnik.space';
+
 /// Maximum tile zoom stored in the file. The map overzooms vector data
 /// beyond this: geometry stays sharp, only detail stops increasing.
 const int offlineTilesMaxZoom = 15;
@@ -50,18 +59,28 @@ String resolvePmtilesUrl(String base) {
       : '$base/$offlinePmtilesStaticPath';
 }
 
-/// Substitutes the tiles URL into a loaded style document. Returns the
-/// document unchanged when the token is absent (forward compatible).
-String substitutePmtilesUrl(String styleJson, String pmtilesUrl) {
-  return styleJson.replaceAll(pmtilesUrlToken, pmtilesUrl);
+/// Substitutes the tiles URLs into a loaded style document. Returns the
+/// document unchanged when a token is absent (forward compatible).
+/// [buildingsUrl] is optional so callers using only the basemap keep the
+/// original behavior; a missing overlay URL leaves its token in place.
+String substitutePmtilesUrl(
+  String styleJson,
+  String pmtilesUrl, {
+  String? buildingsUrl,
+}) {
+  final String withCity = styleJson.replaceAll(pmtilesUrlToken, pmtilesUrl);
+  if (buildingsUrl == null) {
+    return withCity;
+  }
+  return withCity.replaceAll(buildingsUrlToken, buildingsUrl);
 }
 
-/// True when every layer of a parsed style document references only the
-/// bundled source and relative glyphs: no third-party host may appear.
-/// Used by tests and the pre-release privacy check.
+/// True when every layer of a parsed style document references only our
+/// own host (or an unresolved token) and relative glyphs: no third-party
+/// host may appear. Used by tests and the pre-release privacy check.
 bool styleHasNoThirdPartyHosts(Map<String, dynamic> style) {
   final Object? glyphs = style['glyphs'];
-  if (glyphs is String && _isAbsoluteHttp(glyphs)) {
+  if (glyphs is String && _isAbsoluteHttp(glyphs) && !_isOwnHost(glyphs)) {
     return false;
   }
   final Object? sources = style['sources'];
@@ -71,7 +90,9 @@ bool styleHasNoThirdPartyHosts(Map<String, dynamic> style) {
         final Object? url = source['url'];
         if (url is String &&
             _isAbsoluteHttp(url) &&
-            !url.contains(pmtilesUrlToken)) {
+            !url.contains(pmtilesUrlToken) &&
+            !url.contains(buildingsUrlToken) &&
+            !_isOwnHost(url)) {
           return false;
         }
       }
@@ -82,4 +103,15 @@ bool styleHasNoThirdPartyHosts(Map<String, dynamic> style) {
 
 bool _isAbsoluteHttp(String url) {
   return url.startsWith('http://') || url.startsWith('https://');
+}
+
+bool _isOwnHost(String url) {
+  final Uri? parsed = Uri.tryParse(url);
+  if (parsed == null) {
+    return false;
+  }
+  final Uri own = Uri.parse(ownMapHost);
+  return parsed.scheme == own.scheme &&
+      parsed.host == own.host &&
+      parsed.port == own.port;
 }
