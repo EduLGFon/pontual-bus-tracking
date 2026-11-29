@@ -82,7 +82,7 @@ class OfflinePackState {
 
 /// Last known size of the remote archive, used when headers are missing and
 /// when validating a completed download. The URL resolves to this file.
-const int offlineArchiveExpectedBytes = 43588635;
+const int offlineArchiveExpectedBytes = 43618805;
 
 /// Path-only directory seam. Native code turns it into a `dart:io Directory`;
 /// the shared controller stays free of platform types.

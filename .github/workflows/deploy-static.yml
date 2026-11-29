@@ -134,6 +134,14 @@ jobs:
           deno task map-bbox
           deno task map-extract ../build/sao_mateus.pmtiles
           deno task map-verify ../build/sao_mateus.pmtiles
+          python3 -m venv /tmp/pmvenv
+          /tmp/pmvenv/bin/pip install --quiet pmtiles==3.8.1
+          /tmp/pmvenv/bin/python map/pmtiles_none.py ../build/sao_mateus.pmtiles /tmp/sao_mateus-none.pmtiles
+          mv /tmp/sao_mateus-none.pmtiles ../build/sao_mateus.pmtiles
+          pmtiles verify ../build/sao_mateus.pmtiles
+          pmtiles show ../build/sao_mateus.pmtiles | grep -q 'internal compression: none'
+          EXPECTED=$(grep -oE 'offlineArchiveExpectedBytes = [0-9]+' ../app/lib/features/offline/offline_pack_state.dart | grep -oE '[0-9]+')
+          test "$(stat -c%s ../build/sao_mateus.pmtiles)" -eq "$EXPECTED"
       - name: Build buildings overlay
         working-directory: tools
         run: |
@@ -149,6 +157,10 @@ jobs:
           TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/buildings/build.ts --cache-dir /tmp/buildings-cache --output ../build/buildings.pmtiles --geojson /tmp/buildings.geojson
           test "$(stat -c%s ../build/buildings.pmtiles)" -le 12582912
           pmtiles verify ../build/buildings.pmtiles
+          /tmp/pmvenv/bin/python map/pmtiles_none.py ../build/buildings.pmtiles /tmp/buildings-none.pmtiles
+          mv /tmp/buildings-none.pmtiles ../build/buildings.pmtiles
+          pmtiles verify ../build/buildings.pmtiles
+          pmtiles show ../build/buildings.pmtiles | grep -q 'internal compression: none'
       - name: Build bridges overlay
         working-directory: tools
         run: |
@@ -158,6 +170,10 @@ jobs:
           export PMTILES_BIN=/tmp/pmtiles
           TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/bridges/build.ts --output ../build/bridges.pmtiles
           pmtiles verify ../build/bridges.pmtiles
+          /tmp/pmvenv/bin/python map/pmtiles_none.py ../build/bridges.pmtiles /tmp/bridges-none.pmtiles
+          mv /tmp/bridges-none.pmtiles ../build/bridges.pmtiles
+          pmtiles verify ../build/bridges.pmtiles
+          pmtiles show ../build/bridges.pmtiles | grep -q 'internal compression: none'
       - name: Assemble Pages directory
         run: |
           rm -rf pages && mkdir -p pages/data pages/maps
