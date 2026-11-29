@@ -102,4 +102,35 @@ void main() {
     final snap = state.cameraSnapshot;
     expect(snap.latitude, closeTo(-18.7190, 1e-6));
   });
+
+  testWidgets('provided initial camera is restored', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: pontualLightTheme(),
+        home: Scaffold(
+          body: LineMap(
+            lineKey: 'seven',
+            vehicles: const <VehicleVM>[],
+            tileUrlTemplate: 'https://tile.example/{z}/{x}/{y}.png',
+            httpClient: MockClient(
+              (_) async => http.Response.bytes(<int>[], 404),
+            ),
+            initialCenter: const LatLng(-18.7123, -39.8543),
+            initialZoom: 15.5,
+            onPan: () {},
+            onLocateViewer: () {},
+            onLocateBus: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final LineMapState state = tester.state(find.byType(LineMap));
+    expect(state.mapController.camera.center.latitude, closeTo(-18.7123, 1e-6));
+    expect(
+      state.mapController.camera.center.longitude,
+      closeTo(-39.8543, 1e-6),
+    );
+    expect(state.mapController.camera.zoom, closeTo(15.5, 1e-6));
+  });
 }
