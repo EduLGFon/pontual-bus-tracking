@@ -739,7 +739,10 @@ JSON Schema validation, unique ids/codes/shorts, sorted times, UTF-8, size budge
 | Routing | `go_router` | flat routes, no shell route needed |
 | HTTP | `http` (dart-lang) with an `IOClient` on a shared, keep-alive `HttpClient` | REST calls to our API (§11.2). On web the browser client is used. |
 | WebSocket | `web_socket_channel` (dart-lang) | live stream (§8.8) |
-| Map | `flutter_map` (>= 8.2.0), `latlong2` | raster tiles + built-in cache (capped) |
+| Map (2D default) | `flutter_map` (>= 8.2.0), `latlong2` | raster tiles + built-in cache (capped) |
+| 3D map renderer | `maplibre` 0.4.0 (exact pin) | FFI on native, JS interop on web; opt-in 3D mode only (D147, D148) |
+| Offline pack storage | `path_provider` 2.1.6 (direct) | native-only archive path in the app support dir (D154) |
+| Vendored web map assets | maplibre-gl 6.20.0 (mjs, worker, css), pmtiles 4.5.0 JS, Noto Sans Regular glyphs 0-255 | committed under `app/web/maps/`, own-origin only, no CDN; hashes in `app/web/maps/vendor/NOTICE.md` and `app/web/maps/fonts/NOTICE.md` (D150, D151) |
 | Location | `geolocator` | foreground-service config on Android; `isMocked` |
 | Battery | `battery_plus` | level + charging only |
 | Prefs | `shared_preferences` | tiny key/values (consent version, device token, theme, data version) |
@@ -863,13 +866,21 @@ Rules:
 
 ### 8.9 Map specification
 
-- `flutter_map` with a `TileSource` abstraction: `OsmTileSource` (default, alpha) and room for `SelfHostedTileSource`/`KeyedTileSource` later (URL from `config.json`; no API keys in the repo).
+- **Dual mode (D147):** the line screen defaults to 2D `flutter_map`; 3D MapLibre is opt-in via a 48 dp `2D`/`3D` switch persisted as `map_mode_v1` (absence means 2D). Only one engine is mounted at a time: switching disposes the other, 3D is created lazily and paused while hidden, and web loads it as a deferred import. Both modes share the same inputs (vehicles, stops, route, viewer, personal stop, selected key, theme).
+- **2D default:** `flutter_map` with a `TileSource` abstraction: `OsmTileSource` (default, alpha) and room for `SelfHostedTileSource`/`KeyedTileSource` later (URL from `config.json`; no API keys in the repo).
 - **OSM policy compliance (MUST):** set `userAgentPackageName`; show the visible attribution "© OpenStreetMap contributors" (tappable); **never bulk-download or pre-fetch** regions; keep the cache enabled; one tile layer; no multi-subdomain tricks.
-- **Cap the built-in cache** (default soft limit is 1 GB): set ≈ **50 MB** (VERIFY the `BuiltInMapCachingProvider` configuration API); on web rely on the browser HTTP cache.
-- Camera: initial centre São Mateus city; `minZoom 12`, `maxZoom 17` (data savings; no zoom >= 18), `cameraConstraint` to the bounding box; `retinaMode` **off** (4× fewer bytes; accept slightly softer tiles); interaction flags: pan + pinch only (disable rotation/fling tricks that cause extra tile churn).
+- **Cap the 2D built-in cache** (default soft limit is 1 GB): set ≈ **50 MB** (VERIFY the `BuiltInMapCachingProvider` configuration API); on web rely on the browser HTTP cache.
+- **3D renderer (D148):** `maplibre` 0.4.0 exact pin, FFI on native and JS interop on web. Both platforms read the same self-hosted Protomaps PMTiles by HTTP range requests from our own host. No terrain, satellite, Google 3D tiles, Mapbox or MapTiler.
+- **Styles and extrusion (D149):** `app/assets/map/protomaps-light.json` / `protomaps-dark.json` (MapLibre v8, Protomaps v4 schema) carry POIs, street labels and landuse detail. `buildings-3d` is a `fill-extrusion` layer at minzoom 15 using `coalesce(get height, 5)` (5 m fallback when OSM height is missing); the flat `buildings` fill stays for the 2D-style look.
+- **Glyphs (D151):** Noto Sans Regular 0-255, 76,044 B PBF under `app/web/maps/fonts/`, OFL, sha256 `62c6d49b15fa836eb6aa45e259c7ca6762f44b011b09e47776efbe4a6db1b397`. Web resolves glyphs relative to the app origin; native reads them from our own host. No font CDN.
+- **Web vendor (D150):** maplibre-gl 6.20.0 (mjs, worker, css) and pmtiles 4.5.0 JS under `app/web/maps/vendor/` with pinned SHA-256 hashes; `window.flutterMapLibre` points at these local paths. No CDN at runtime (see §8.12).
+- **Offline pack (D154):** optional native-only 43,588,635 B PMTiles copy in app support `maps/sao_mateus.pmtiles`, with `.part` resume on HTTP 206, promotion only on exact size plus `PMTiles` magic, and delete falling back to range reads. Web hides the setting and keeps range reads. A download takes effect on the next 3D mount.
+- **Buildings overlay (D157):** optional Microsoft GlobalMLBuildingFootprints `buildings.pmtiles` (22,772,988 B, 161,592 footprints, CDLA-Permissive-2.0) from our own host via a `buildings` vector source (`pmtiles://{BUILDINGS_URL}`, overridable with `MAP3D_BUILDINGS_URL`). `buildings-3d` reads it with the same 5 m height fallback. Static upload is a release prerequisite; without the overlay the base map and OSM extrusion keep working. No third-party host.
+- **Attribution:** show the tappable "© OpenStreetMap contributors" chip in both modes; when the Microsoft overlay is active in 3D also show "Edificios: (c) Microsoft e contribuidores (CDLA-Permissive-2.0)".
+- **Camera and tilt:** initial centre São Mateus city; `minZoom 12`, `maxZoom 17` (data saver 16; no zoom >= 18), camera constrained to the service-area bounds in both modes. 2D uses `retinaMode` **off** (4× fewer bytes; accept slightly softer tiles) and pan + pinch only (no rotation/fling tricks that cause tile churn). In 3D the tilt control appears at zoom >= 15, pitch is 0 to 45 degrees, rotation is disabled, and there is no compass; reduced motion jumps instead of animating, and data saver forces pitch 0 and hides the tilt control.
 - Rendering: wrap the map in `RepaintBoundary`; markers are lightweight widgets (circle + arrow via `CustomPainter` or `Icon`), **max ~20 markers**; no per-frame animation: tween marker position once per update over <= 800 ms (skipped when `MediaQuery.disableAnimations`).
-- Dark theme: keep standard tiles (no colour filters - they cost GPU); dim UI chrome only.
-- Tiles are the largest data cost in viewing. Defaults: limit zoom range, no retina, keep cache, don't reload tiles on every setState (keep the `TileLayer` const-like).
+- Dark theme: keep standard 2D tiles (no colour filters - they cost GPU); dim UI chrome only.
+- Tiles and PMTiles byte ranges are the largest viewing data cost. Defaults: limit zoom range, no retina, keep the 2D cache, no prefetch, and never fetch a whole archive when ranges work (the offline pack is an explicit rider download).
 
 ### 8.10 Static data repository
 
@@ -888,6 +899,7 @@ Rules:
 - If the hide lasted at least the server timeout (10 min default), show the first `gone` as an explicit timeout end instead of reviving with a stale fix. A shorter gap keeps the one-time revive path for a server restart or lost record. The client never ends the trip on its own.
 - iOS: show a one-time "Adicionar à Tela de Início" hint (Safari share sheet) for a better PWA experience.
 - Service worker/offline shell: VERIFY the current Flutter default behaviour (S4). If the generated service worker is unavailable or unreliable, ship a minimal custom one that caches the app shell and `lines.<hash>.json` only (never API responses, never tiles).
+- Map on web: maplibre-gl 6.20.0 (mjs, worker, css) and pmtiles 4.5.0 JS are vendored under `app/web/maps/vendor/` with pinned SHA-256 hashes (`NOTICE.md`); glyphs are the vendored Noto Sans Regular 0-255 PBF under `app/web/maps/fonts/` (`NOTICE.md`, OFL). `window.flutterMapLibre` points at these local paths, and the 3D engine is a deferred import. No CDN or third-party font/tile host at runtime (D150, D151).
 - Security headers via Cloudflare Pages `_headers` (§12.5).
 
 ---
@@ -1030,6 +1042,8 @@ Short, friendly, second person (você), no jargon ("ping", "cluster", "líder" n
 | First map view | <= ~1.5 MB tiles; repeat <= ~0.1 MB |
 | Battery | every role <= ~4 %/h above idle; offline saver and paused lower |
 | Latency | fix -> viewer p95 <= 10 s (target < 15 s) |
+
+**Measured 3D cost:** the shipped arm64 AAB download is **14,285,753 B** against the hard **15,728,640 B** (15 MB) CI gate (`bundletool get-size total --dimensions=ABI`, arm64-v8a), leaving about 1.44 MB headroom. The MapLibre renderer adds about **5.2 MB** over the raster-only baseline. The gate is a build blocker, not a target; growth above 5 % needs an ADR (§15.5).
 
 **Reference devices (minimum):** one low-end Android (<= 2 GB RAM, Android 9-10), one mid-range Android (recent), one iPhone with Safari (PWA). Record exact models in `docs/field-tests/devices.md`.
 

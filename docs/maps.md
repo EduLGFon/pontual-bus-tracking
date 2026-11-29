@@ -3,17 +3,40 @@
 Self-contained vector basemap of the municipality as own `.pmtiles` file with light/dark styles. Zero runtime requests to third-party tile/font/sprite hosts.
 
 ## 1. Usage today
-`LineMap` (`app/lib/ui/features/line/line_map.dart`) renders full-bleed `flutter_map` under line bottom sheet: vehicle markers (capped 20, summarised beyond), viewer dot (drawn only, never sent), optional route polyline, camera controls, always-visible OSM attribution chip. Tiles from `osmTileLayer` (`app/lib/features/map/tile_source.dart`): app User-Agent, 50 MB cache cap, pan bounds over São Mateus, zoom 12-17. URL template via remote flags with OSM fallback. Offline pipeline/styles/config sit behind same seam (D40).
+2D is the default on the line screen: `LineMap` (`app/lib/ui/features/line/line_map.dart`) renders full-bleed `flutter_map` under line bottom sheet: vehicle markers (capped 20, summarised beyond), viewer dot (drawn only, never sent), optional route polyline, camera controls, always-visible OSM attribution chip. Tiles from `osmTileLayer` (`app/lib/features/map/tile_source.dart`): app User-Agent, 50 MB cache cap, pan bounds over São Mateus, zoom 12-17. URL template via remote flags with OSM fallback. Offline pipeline/styles/config sit behind same seam (D40). A 48 dp `2D`/`3D` switch opts into the MapLibre view; only one engine is mounted at a time (D147).
+
+### 1.1 Renderer, dual mode and shipped assets
+
+- **Dual mode (D147):** 2D `flutter_map` is the default; 3D is opt-in, persisted as `map_mode_v1`, with web deferred import. Both engines share vehicles, stops, route, viewer, personal stop, selected key and theme. Switching disposes the previous engine and pauses 3D while hidden.
+- **Renderer (D148):** `maplibre` 0.4.0 exact pin, FFI native plus JS interop web. Both platforms read our own 41.6 MB Protomaps `sao_mateus.pmtiles` by HTTP range requests from `pontual.spotnik.space`. The measured arm64 AAB download is 14,285,753 B of the hard 15,728,640 B gate, about +5.2 MB over the raster-only baseline. No terrain, satellite, Google 3D tiles, Mapbox or MapTiler.
+- **Styles and extrusion (D149):** `app/assets/map/protomaps-light.json` and `protomaps-dark.json` (MapLibre v8, Protomaps v4 schema) add POIs, street labels and landuse detail. `buildings-3d` is a `fill-extrusion` layer at minzoom 15 using `coalesce(get height, 5)`, so missing OSM heights fall back to 5 m; the flat `buildings` fill stays.
+- **Tilt and data saver:** max pitch 45 degrees, no rotation, no compass; the tilt control appears at zoom 15+ using pt-BR labels "Inclinar mapa" / "Voltar ao topo". Reduced motion jumps instead of animating. Data saver caps zoom at 16, forces pitch 0 and hides the tilt control.
+- **Glyphs (D151):** Noto Sans Regular 0-255, 76,044 B PBF, OFL, at `app/web/maps/fonts/Noto Sans Regular/0-255.pbf` with `NOTICE.md`; sha256 `62c6d49b15fa836eb6aa45e259c7ca6762f44b011b09e47776efbe4a6db1b397`. Web resolves `maps/fonts/{fontstack}/{range}.pbf` relative to the app origin; native uses our own host. No font CDN.
+- **Vendored web files (D150):** all served from our own origin under `app/web/maps/vendor/`, with hashes verified against `app/web/maps/vendor/NOTICE.md`:
+
+  | File | Version | Bytes | sha256 |
+  | --- | --- | ---: | --- |
+  | `maplibre/maplibre-gl.mjs` | 6.20.0 | 1120720 | `3e7652abcc851c11130c2cf8420466a6406fa21005b7dead60c3cbd822daf5f9` |
+  | `maplibre/maplibre-gl-worker.mjs` | 6.20.0 | 556631 | `03106a5a6e0cff7d459d36f6ca0c3fdea15cfcacec85b5ad19370a49512de598` |
+  | `maplibre/maplibre-gl.css` | 6.20.0 | 71596 | `a90798a1953017790e590f7e1bd35ff103a8a4263972cb47290b78adf86f8c20` |
+  | `pmtiles/pmtiles.js` | 4.5.0 | 20229 | `caf981bc46f6327ee7e65d5dc964d89d38a69f60edca2bd4c5c890c21b554c6c` |
+
+  `window.flutterMapLibre` sets local base URLs before bootstrap; the worker stays beside the main module. Both libraries are BSD-3-Clause.
+- **Offline pack (D154):** native-only, 43,588,635 B, downloaded from our own host into app support `maps/sao_mateus.pmtiles`. Streaming writes to `.part`, resumes with `Range: bytes=<n>-` on HTTP 206 (HTTP 200 restarts), and promotes only on exact size plus `PMTiles` magic. Delete removes `.part` and the archive and falls back to range reads. Web hides the setting and keeps range reads; a native download applies on the next 3D mount.
+- **Buildings overlay (D157):** optional `buildings.pmtiles`, 22,772,988 B with 161,592 Microsoft GlobalMLBuildingFootprints footprints under CDLA-Permissive-2.0. Both styles define a `buildings` vector source with token `pmtiles://{BUILDINGS_URL}` (default `https://pontual.spotnik.space/maps/buildings.pmtiles`, overridable with `MAP3D_BUILDINGS_URL`), and `buildings-3d` reads it with the same 5 m height fallback. The flat OSM `buildings` fill stays. The 3D view adds "Edificios: (c) Microsoft e contribuidores (CDLA-Permissive-2.0)" when the overlay is active. **Hosting prerequisite:** upload the file to the static host before release; a missing overlay must not break the base map or OSM extrusion.
+- **QA evidence:** headed Chrome 158.0.8127.88 on the m29 physical X display, 1280x881, camera zoom 16 / pitch 45 / bearing 0. CDP confirmed `buildings-3d` (minzoom 15) and hardware WebGL; Pillow analysis found 4.29 % sidewall candidates in the central crop; the worker returned 200 with 556,631 B and 7 of 19 PMTiles range requests completed with 206. Artifacts `qa-3d-tilt/report.md` and `tilt.png` (MD5 `2a13a7c3cc86b61282d37ae902073c25`) stay outside the repo. The glyph range 404s logged in that run predate D156's local glyph path fix.
 
 ## 2. License (GPLv2-only reading)
 `LICENSE` is GPLv2 with no per-file "or later" notices -> treated GPLv2-only. Apache-2.0 and GPLv3-only NOT compatible.
 
 | Item | License | Compatible | Notes |
 |---|---|---|---|
-| flutter_map 8.3.2 | BSD-3 | Yes | already used |
-| maplibre_gl 0.27.1 (proposed, NOT added) | BSD-3 | Yes | maintained, verified pub.dev 2026-10-12 |
+| flutter_map 8.3.2 | BSD-3 | Yes | 2D default, already used |
+| maplibre 0.4.0 | BSD-3 (upstream MapLibre) | Yes | shipped exact pin, FFI native + JS web (D148) |
+| maplibre-gl 6.20.0 + pmtiles 4.5.0 JS (vendored web) | BSD-3 | Yes | own origin, hashes in `app/web/maps/vendor/NOTICE.md` (D150) |
 | vector_map_tiles* (rejected) | BSD-3/MIT | Yes, stale | pins flutter_map ^7, conflicts ^8.3.2; unmaintained since 2024 |
 | pmtiles CLI 1.31.2 (build tool only) | BSD-3 | Yes | never shipped |
+| Microsoft GlobalMLBuildingFootprints overlay | CDLA-Permissive-2.0 | data | attribution line required; optional, see 1.1 (D157) |
 | Protomaps basemap code/schema | BSD-3/MIT (Tilezen) | Yes | style design CC0, icons MIT |
 | Tile data (OSM + Natural Earth) | ODbL | N/A (data) | Derivative Database |
 | Our styles (app/assets/map/*.json) | CC0 | Yes | written from scratch |
@@ -54,11 +77,12 @@ Glyphs (one-time, then committed): generate PBF glyphs from Noto Sans Regular (O
 
 ## 5. Hosting and runtime
 - File: `sao_mateus.pmtiles`, 41.6 MB at z0-15 (measured 2026-10-27). CI builds on every static deploy (`deploy-static.yml`: installs pmtiles 1.31.2, runs `map-bbox`, `map-extract`, `map-verify`) and publishes at `maps/sao_mateus.pmtiles`. Never commit file (`*.pmtiles` gitignored); local `deno task map-extract` for verification/size only. Pinned upstream build must remain available; replace pin if URL 404.
-- Web: serve from Pages host at `maps/sao_mateus.pmtiles`, read via HTTP range requests so browser fetches only needed chunks. Verify ranges after deploy: `curl -s -r 0-100 -o /dev/null -w "%{http_code}" https://<static>/maps/sao_mateus.pmtiles` must print `206`. If not, client falls back to one-time full download with progress (documented graceful path); ranges stay VERIFY.
-- Android: fully offline. File NOT bundled in APK (41.6 MB breaks 15 MB RNF14 budget); fetched once from own host on first map use, stored in app storage (native renderers need file path, never flutter asset). Missing/corrupt file falls back to current OSM raster path with same attribution.
-- Styles: `app/assets/map/protomaps-light.json` / `protomaps-dark.json` (MapLibre v8, Protomaps v4 schema only). No sprites; glyphs resolve relative to style location on host. Labels use `coalesce(name:pt, name)`; `name:pt` presence VERIFY at render test (probed z14 centro tile contains `name:pt`; Guriri tile has `name` only, so fallback matters).
-- Config seam: `app/lib/features/map/offline_map.dart` (`mapStyleAssetFor`, `resolvePmtilesUrl`, `substitutePmtilesUrl`, `styleHasNoThirdPartyHosts`, last enforced by test).
-- Renderer: proposed `maplibre_gl` (D40), NOT yet added. Needs own ADR with APK size delta, merged-manifest audit, low-end device render test, plus owner approval for new dependency.
+- Web: serve from Pages host at `maps/sao_mateus.pmtiles`, read via HTTP range requests so browser fetches only needed chunks. Verify ranges after deploy: `curl -s -r 0-100 -o /dev/null -w "%{http_code}" https://<static>/maps/sao_mateus.pmtiles` must print `206`. Without range support the 3D view cannot read the basemap and falls back to the 2D map; check ranges on every static deploy.
+- Android: 2D keeps the capped OSM raster cache and works offline from those cached tiles. For 3D, the 41.6 MB file is NOT bundled in the AAB (breaks the 15 MB budget); the renderer reads byte ranges from our own host, and the optional native-only 43,588,635 B offline pack (section 1.1) can be downloaded into app storage for full offline 3D. A missing/corrupt pack falls back to range reads, and a failed 3D load falls back to 2D with the same attribution.
+- Styles: `app/assets/map/protomaps-light.json` / `protomaps-dark.json` (MapLibre v8, Protomaps v4 schema only). No sprites; glyphs resolve relative to the app origin on web and our own host on native. Labels use `coalesce(name:pt, name)`; probed z14 centro tile contains `name:pt`, Guriri tile has `name` only, so the fallback matters.
+- Config seam: `app/lib/features/map/offline_map.dart` (`mapStyleAssetFor`, `resolvePmtilesUrl`, `substitutePmtilesUrl`, `styleHasNoThirdPartyHosts`, last enforced by test) plus `app/lib/features/map3d/map3d_style.dart` for glyph resolution and the optional local file URL.
+- Renderer: shipped `maplibre` 0.4.0 exact pin (D148), FFI native plus JS interop web; vendored web libraries and glyphs come from our own origin (D150, D151). Merged-manifest audit and the arm64 size gate are enforced in CI; owner device fps/PSS/battery pass remains a release gate (D152).
+- Buildings overlay: upload `buildings.pmtiles` (22,772,988 B, 161,592 footprints, CDLA-Permissive-2.0) to `maps/buildings.pmtiles` on the static host before release (D157). The base map and OSM extrusion work without it; no third-party host is used.
 
 ## 6. Measurements
 | Item | Value |
@@ -68,19 +92,25 @@ Glyphs (one-time, then committed): generate PBF glyphs from Noto Sans Regular (O
 | Tile probe centro z14 (36.6 KB decoded) | roads, places, name, name:pt present |
 | Tile probe Guriri z14 (2.1 KB decoded) | roads + name present, covered |
 | Municipality + app bounds + routes coverage | pass (deno task map-bbox) |
-| APK size delta | ~10 KB (styles + config only; tiles not bundled, no new dep) |
-| Web transfer first map view | styles ~2x5 KB + tile byte ranges only (renderer pending) |
-| Time to first render, memory, low-end fps | NOT measured: no renderer wired yet |
+| 2D style assets delta | ~10 KB (styles + config only; tiles not bundled) |
+| arm64 AAB download (3D shipped) | 14,285,753 B of 15,728,640 B hard gate; about +5.2 MB renderer cost over the raster-only baseline |
+| Web transfer first map view | styles ~2x5 KB + PMTiles byte ranges; 3D engine and vendor files load on demand |
+| Vendored web libraries | maplibre-gl mjs 1,120,720 B, worker 556,631 B, css 71,596 B; pmtiles.js 20,229 B (hashes in 1.1) |
+| Glyphs (web, own origin) | Noto Sans Regular 0-255, 76,044 B, OFL |
+| Optional offline pack (native only) | 43,588,635 B; exact size plus `PMTiles` magic required, range resume on 206 |
+| Buildings overlay (optional) | 161,592 footprints, 22,772,988 B, CDLA-Permissive-2.0; static upload prerequisite |
+| Device fps / PSS / battery on a rider phone | pending owner device pass; only lab m29 headed tilt QA recorded (1.1) |
 | flutter analyze / tests | clean; 6 new client tests, 2 new tool tests pass |
 
 Zoom choice: keep tiles at z0-15 (matches planet build, no rebuild) and overzoom vector data to app maxZoom 17. Geometry stays sharp; detail density stops increasing past 15 - correct for bus tracking (street names and stop context present at 14-15).
 
 ## 7. Raster fallback (evaluated, not chosen)
-Pre-rendered raster light+dark sets for same bbox at z12-16 would be ~37k tiles/theme (~28k at z16 alone), hundreds of MB/theme at typical PNG sizes, times two for both themes, vs one 41.6 MB vector file serving both. Raster also needs tile server or bulk prefetch (against OSM policy when self-rendered infra absent), while vector range reads stay lazy. Verdict: vector wins by order of magnitude on size and offline simplicity; revisit only if vector render proves too slow on PLAN 3.3 low-end phones during D40 renderer test (record fps/PSS then).
+Pre-rendered raster light+dark sets for same bbox at z12-16 would be ~37k tiles/theme (~28k at z16 alone), hundreds of MB/theme at typical PNG sizes, times two for both themes, vs one 41.6 MB vector file serving both. Raster also needs tile server or bulk prefetch (against OSM policy when self-rendered infra absent), while vector range reads stay lazy. Verdict: vector wins by order of magnitude on size and offline simplicity. The vector renderer is now shipped, so this stays a fallback option only; no raster set is bundled. Record fps/PSS/battery in the owner low-end device pass before release (D152).
 
 ## 8. Privacy and failure behavior
 - Zero runtime requests to third-party tile/font/sprite hosts: enforced by `offline_map_test.dart` (`styleHasNoThirdPartyHosts` over real style files) plus pre-release network-inspection checklist (airplane-mode Android, clean-cache web with request log).
-- Tested: offline Android shows bundled path or raster fallback; theme switching swaps style asset; corrupt/missing file falls back without crashing (renderer task must add widget tests).
-- Attribution stays visible in every mode: "© OpenStreetMap contributors" chip linking to OSM copyright page.
+- Tested: 2D cached tiles or raster fallback, theme switching swaps the style asset, and a corrupt/missing offline pack never reaches the renderer. Widget tests cover the offline settings states; a missing overlay leaves the base map and OSM extrusion intact (D154, D157).
+- Attribution stays visible in every mode: "© OpenStreetMap contributors" chip linking to OSM copyright page; with the Microsoft overlay active the 3D view also shows "Edificios: (c) Microsoft e contribuidores (CDLA-Permissive-2.0)".
+- No coordinates are sent by the map or the offline pack download. The pack uses our static host and app storage only, with no new permission or background work (D154).
 
-Project refs: ARCHITECTURE.md 3.3, 8.12, 10.1, 12; DECISIONS.md D40, D75; INFRA-19.
+Project refs: ARCHITECTURE.md 3.3, 8.9, 8.12, 10.1, 12; DECISIONS.md D40, D75, D147-D158; INFRA-19.
