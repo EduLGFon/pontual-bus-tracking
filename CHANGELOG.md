@@ -21,6 +21,7 @@ Format: Keep a Changelog. Current app version: `0.3.1`.
 - Mapa: modo 3D opcional na tela da linha, com o mapa 2D atual como padrão. Inclina a 45 graus no zoom de rua, rótulos e pontos de referência mais ricos, dados e fontes hospedados no próprio servidor. Sem contas ou anúncios. Veja D147-D153.
 - Mapa 3D: rótulos passam a usar o arquivo local de glifos no desenvolvimento, o enquadramento respeita a margem da folha e o worker web passa a vir do próprio app. Veja D156.
 - Mapa offline opcional no Android: download da cidade 3D (43.588.635 bytes) com progresso e retomada por intervalos HTTP, exclusão e opção de tentar novamente em caso de falha; sem o arquivo, os mapas 2D e 3D continuam online. Na web a opção não aparece e o mapa segue lendo por intervalos. Veja D154.
+- Mapa 3D: camada opcional de edifícios da Microsoft (161.592 footprints, 22.772.988 bytes, licença CDLA-Permissive-2.0) com altura padrão de 5 m quando o OSM não informa a altura. O crédito aparece no mapa 3D enquanto a camada está ativa. O envio estático do arquivo é pré-requisito; sem ele, o mapa base e a extrusão do OSM continuam funcionando. O pacote offline da cidade (43.588.635 bytes) segue disponível somente no Android. Veja D157 e D154.
 
 ## [Unreleased] - 0.3.1
 

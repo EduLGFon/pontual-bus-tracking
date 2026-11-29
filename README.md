@@ -14,6 +14,7 @@ Independent, non-official crowd-sourced bus tracker for Sao Mateus, ES, Brazil. 
 - Stop sheet: fixed terminal departures, live predicted arrivals, and a weekday-specific historical passage list (`Historico`) when at least 2 samples exist; today/tomorrow clocks for learned and fallback estimates.
 - Timetable: non-scrolling hour rail with content-sized minute chips and next-hour auto-reveal.
 - Map stops: 14 dp dots with a 22 dp ring, nearest-stop tap at zoom 15+, and a tappable personal stop resolving to the merged global stop.
+- Optional 3D map: switch from the default 2D view to a MapLibre view with street labels, points of interest and building extrusion; user tilt up to 45 degrees with no rotation. Basemap, glyphs and web renderer are served from our own host. An optional Android-only offline city pack (41.6 MB; 43,588,635 bytes) keeps the 3D map usable without a connection. See `docs/maps.md`.
 
 ## Layout
 
