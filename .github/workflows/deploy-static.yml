@@ -149,6 +149,15 @@ jobs:
           TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/buildings/build.ts --cache-dir /tmp/buildings-cache --output ../build/buildings.pmtiles --geojson /tmp/buildings.geojson
           test "$(stat -c%s ../build/buildings.pmtiles)" -le 12582912
           pmtiles verify ../build/buildings.pmtiles
+      - name: Build bridges overlay
+        working-directory: tools
+        run: |
+          # OSM bridge decks (ODbL). Generated at deploy time; never committed.
+          export TIPPECANOE_BIN=/tmp/tippecanoe-src/tippecanoe
+          export PATH="/tmp:$PATH"
+          export PMTILES_BIN=/tmp/pmtiles
+          TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/bridges/build.ts --output ../build/bridges.pmtiles
+          pmtiles verify ../build/bridges.pmtiles
       - name: Assemble Pages directory
         run: |
           rm -rf pages && mkdir -p pages/data pages/maps
@@ -160,6 +169,8 @@ jobs:
           cp build/sao_mateus.pmtiles pages/maps/
           # Microsoft GlobalMLBuildingFootprints 2026-11-12, CDLA-Permissive-2.0; generated, never committed.
           cp build/buildings.pmtiles pages/maps/
+          # OSM bridge decks (ODbL); generated, never committed.
+          cp build/bridges.pmtiles pages/maps/
           cp pages/index.html pages/404.html
           touch pages/.nojekyll
           ls pages/data pages/maps

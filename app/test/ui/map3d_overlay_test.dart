@@ -179,19 +179,40 @@ void main() {
     );
   });
 
-  test('overlay substitution keeps both sources when the archive 404s', () {
+  test('bridges URL defaults to own host and honors the define', () {
+    expect(
+      map3dDefaultBridgesUrl,
+      'https://pontual.spotnik.space/maps/bridges.pmtiles',
+    );
+    expect(
+      resolveMap3dBridgesUrl(),
+      map3dBridgesUrlOverride.isEmpty
+          ? map3dDefaultBridgesUrl
+          : map3dBridgesUrlOverride,
+    );
+  });
+
+  test('overlay substitution keeps all sources when archives 404', () {
     final String raw = File('assets/map/protomaps-light.json')
         .readAsStringSync();
-    final String substituted = substitutePmtilesUrl(
-      raw,
-      'file:///data/sao_mateus.pmtiles',
-      buildingsUrl: 'https://pontual.spotnik.space/maps/missing.pmtiles',
-    );
+    final String substituted =
+        substitutePmtilesUrl(
+          raw,
+          'file:///data/sao_mateus.pmtiles',
+          buildingsUrl: 'https://pontual.spotnik.space/maps/missing.pmtiles',
+        ).replaceAll(
+          '{BRIDGES_URL}',
+          'https://pontual.spotnik.space/maps/missing-bridges.pmtiles',
+        );
     final Map<String, dynamic> style =
         jsonDecode(substituted) as Map<String, dynamic>;
     final Map<String, dynamic> sources =
         style['sources'] as Map<String, dynamic>;
-    expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
+    expect(sources.keys.toList(), <String>[
+      'protomaps',
+      'buildings',
+      'bridges',
+    ]);
     expect(styleHasNoThirdPartyHosts(style), isTrue);
     final Map<String, String> byId = <String, String>{};
     for (final dynamic layer in style['layers'] as List<dynamic>) {
@@ -205,6 +226,7 @@ void main() {
     expect(byId['buildings-3d'], 'protomaps');
     expect(byId['buildings-dense'], 'buildings');
     expect(byId['buildings-dense-3d'], 'buildings');
+    expect(byId['bridges-3d'], 'bridges');
   });
 
   testWidgets('overlay credit is visible and announced', (tester) async {

@@ -1,7 +1,7 @@
 // Loads the bundled MapLibre style for the 3D map and resolves the PMTiles
 // URLs against the deployed static host (or a local offline file when
-// present). The buildings overlay is a separate source: a 404 leaves the
-// basemap and its flat buildings intact, so this loader never probes it.
+// present). The buildings and bridges overlays are separate sources: a 404
+// leaves the basemap intact, so this loader never probes them.
 import 'dart:convert';
 import 'dart:ui' show Brightness;
 
@@ -29,6 +29,24 @@ const String map3dBuildingsUrlOverride = String.fromEnvironment(
 String resolveMap3dBuildingsUrl() {
   const String override = map3dBuildingsUrlOverride;
   return override.isNotEmpty ? override : map3dDefaultBuildingsUrl;
+}
+
+/// Bridge-deck overlay on our own host. Separate source so a 404 leaves
+/// the basemap and roads intact.
+const String map3dDefaultBridgesUrl =
+    'https://pontual.spotnik.space/maps/bridges.pmtiles';
+
+/// Compile-time override for QA and local builds. Empty means use the
+/// deployed default; any value is used verbatim by the renderer.
+const String map3dBridgesUrlOverride = String.fromEnvironment(
+  'MAP3D_BRIDGES_URL',
+);
+
+/// Resolves the bridges overlay URL: the compile-time define wins when
+/// set, otherwise the deployed own-host archive is used.
+String resolveMap3dBridgesUrl() {
+  const String override = map3dBridgesUrlOverride;
+  return override.isNotEmpty ? override : map3dDefaultBridgesUrl;
 }
 
 /// Glyph path served by the app on every platform. On web the vendored PBFs
@@ -75,7 +93,7 @@ Future<MapStyle> loadMap3dStyle(
     raw,
     url,
     buildingsUrl: resolveMap3dBuildingsUrl(),
-  );
+  ).replaceAll('{BRIDGES_URL}', resolveMap3dBridgesUrl());
   final Map<String, dynamic> decoded =
       jsonDecode(substituted) as Map<String, dynamic>;
   decoded['glyphs'] = resolveMap3dGlyphs(isWeb: isWeb ?? kIsWeb);

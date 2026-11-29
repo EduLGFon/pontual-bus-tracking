@@ -19,6 +19,12 @@
       "url": "pmtiles://{BUILDINGS_URL}",
       "attribution": "© Microsoft e contribuidores (CDLA-Permissive-2.0)",
       "maxzoom": 15
+    },
+    "bridges": {
+      "type": "vector",
+      "url": "pmtiles://{BRIDGES_URL}",
+      "attribution": "© OpenStreetMap contributors",
+      "maxzoom": 16
     }
   },
   "layers": [
@@ -178,6 +184,19 @@
         "line-color": "#8F8B7D",
         "line-width": 1.2,
         "line-dasharray": [4, 2]
+      }
+    },
+    {
+      "id": "bridges-3d",
+      "type": "fill-extrusion",
+      "source": "bridges",
+      "source-layer": "bridges",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#D2CEBE",
+        "fill-extrusion-height": ["coalesce", ["get", "height"], 5],
+        "fill-extrusion-base": ["coalesce", ["get", "min_height"], 0],
+        "fill-extrusion-opacity": 1
       }
     },
     {

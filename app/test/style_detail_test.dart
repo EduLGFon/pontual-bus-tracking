@@ -29,7 +29,11 @@ void main() {
       expect(File(path).statSync().size, lessThan(_maxStyleBytes));
       final Map<String, dynamic> sources =
           style['sources'] as Map<String, dynamic>;
-      expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
+      expect(sources.keys.toList(), <String>[
+        'protomaps',
+        'buildings',
+        'bridges',
+      ]);
       expect(
         (sources['protomaps'] as Map<String, dynamic>)['url'],
         'pmtiles://{PMTILES_URL}',
@@ -40,6 +44,12 @@ void main() {
       expect(overlay['url'], 'pmtiles://{BUILDINGS_URL}');
       expect(overlay['maxzoom'], 15);
       expect(overlay['attribution'], contains('Microsoft'));
+      final Map<String, dynamic> bridges =
+          sources['bridges'] as Map<String, dynamic>;
+      expect(bridges['type'], 'vector');
+      expect(bridges['url'], 'pmtiles://{BRIDGES_URL}');
+      expect(bridges['maxzoom'], 16);
+      expect(bridges['attribution'], contains('OpenStreetMap'));
     });
 
     test('$path keeps the flat buildings on the basemap source', () {
@@ -64,6 +74,7 @@ void main() {
         'buildings-3d',
         'buildings-dense',
         'buildings-dense-3d',
+        'bridges-3d',
         'landuse-detail',
         'water-labels',
         'roads-labels',
@@ -74,6 +85,16 @@ void main() {
       expect(
         layers.indexOf(_layer(style, 'buildings-3d')),
         greaterThan(layers.indexOf(_layer(style, 'buildings'))),
+        reason: path,
+      );
+      expect(
+        layers.indexOf(_layer(style, 'bridges-3d')),
+        greaterThan(layers.indexOf(_layer(style, 'roads-rail'))),
+        reason: path,
+      );
+      expect(
+        layers.indexOf(_layer(style, 'buildings')),
+        greaterThan(layers.indexOf(_layer(style, 'bridges-3d'))),
         reason: path,
       );
       expect(
@@ -111,6 +132,28 @@ void main() {
         <dynamic>['get', 'min_height'],
         0,
       ]);
+      expect(paint['fill-extrusion-opacity'], 1);
+    });
+
+    test('$path extrudes bridge decks above roads', () {
+      final Map<String, dynamic> bridges = _layer(style, 'bridges-3d');
+      expect(bridges['type'], 'fill-extrusion');
+      expect(bridges['source'], 'bridges');
+      expect(bridges['source-layer'], 'bridges');
+      expect(bridges['minzoom'], 15);
+      final Map<String, dynamic> paint =
+          bridges['paint'] as Map<String, dynamic>;
+      expect(paint['fill-extrusion-height'], <dynamic>[
+        'coalesce',
+        <dynamic>['get', 'height'],
+        5,
+      ]);
+      expect(paint['fill-extrusion-base'], <dynamic>[
+        'coalesce',
+        <dynamic>['get', 'min_height'],
+        0,
+      ]);
+      expect(paint['fill-extrusion-color'], isA<String>());
       expect(paint['fill-extrusion-opacity'], 1);
     });
 
