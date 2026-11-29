@@ -99,13 +99,13 @@ class _LineScreenState extends ConsumerState<LineScreen>
   /// initState, where it silently no-ops.
   bool _didInitialFit = false;
 
-  /// Whether that fit already framed live vehicles. When the first fit ran
-  /// on an empty vehicle list and buses arrive later, one more fit frames
-  /// them, unless the rider already took the camera.
-  bool _initialFitHadVehicles = false;
-
   /// True once the one automatic viewer-fix attempt was scheduled.
   bool _autoFixScheduled = false;
+
+  /// Camera captured before a 2D/3D switch, restored on the new map.
+  latlong2.LatLng? _pendingInitialCenter;
+  double? _pendingInitialZoom;
+  bool _skipInitialFit = false;
 
   /// False while the app is not resumed. Refreshes wait for resume.
   bool _resumed = true;
@@ -200,6 +200,13 @@ class _LineScreenState extends ConsumerState<LineScreen>
         _onVehicleTick();
       });
       ref.listen<MapMode>(mapModeProvider, (MapMode? previous, MapMode next) {
+        if (previous != null && previous != next) {
+          final MapCameraControls? active = _mapStateFor(previous);
+          final CameraSnapshot? snap = active?.cameraSnapshot;
+          _pendingInitialCenter = snap?.center;
+          _pendingInitialZoom = snap?.zoom;
+          _skipInitialFit = true;
+        }
         if (previous == MapMode.threeD && next == MapMode.flat) {
           _map3dLoader.reset();
         }
@@ -383,7 +390,11 @@ class _LineScreenState extends ConsumerState<LineScreen>
   /// The map layer, shared by both layouts. [controlsBottomPadding] keeps
   /// the recenter control above the sheet or the dock.
   MapCameraControls? get _activeMapState {
-    if (ref.read(mapModeProvider) == MapMode.threeD) {
+    return _mapStateFor(ref.read(mapModeProvider));
+  }
+
+  MapCameraControls? _mapStateFor(MapMode mode) {
+    if (mode == MapMode.threeD) {
       return _map3dKey.currentState as MapCameraControls?;
     }
     return _mapKey.currentState;
@@ -436,6 +447,8 @@ class _LineScreenState extends ConsumerState<LineScreen>
               return map3d.Map3dView(
                 key: _map3dKey,
                 lineKey: code,
+                initialCenter: _pendingInitialCenter,
+                initialZoom: _pendingInitialZoom,
                 modeSwitch: const MapModeSwitch(),
                 vehicles: vehicles,
                 routePoints: routePoints,
@@ -460,7 +473,13 @@ class _LineScreenState extends ConsumerState<LineScreen>
               );
             },
           )
-        : _buildLineMap(vehicles, personal, controlsBottomPadding);
+        : _buildLineMap(
+            vehicles,
+            personal,
+            controlsBottomPadding,
+            initialCenter: _pendingInitialCenter,
+            initialZoom: _pendingInitialZoom,
+          );
     // The map widget owns the overlay rail, so the switch is a parameter
     // instead of a second Positioned that could drift over the chips.
     return map;
@@ -469,8 +488,10 @@ class _LineScreenState extends ConsumerState<LineScreen>
   Widget _buildLineMap(
     List<VehicleVM> vehicles,
     PersonalArrivalVM? personal,
-    double controlsBottomPadding,
-  ) {
+    double controlsBottomPadding, {
+    latlong2.LatLng? initialCenter,
+    double? initialZoom,
+  }) {
     final String tileUrl = ref.watch(tileUrlProvider).value ?? _tileUrlFallback;
     final List<GlobalStop> stops =
         ref.watch(allStopsProvider).value ?? const <GlobalStop>[];
@@ -514,6 +535,8 @@ class _LineScreenState extends ConsumerState<LineScreen>
           : UiStrings.myStopMapLabel(personal!.stopDistanceM!),
       personalStopGlobal: personalGlobal,
       controlsBottomPadding: controlsBottomPadding,
+      initialCenter: initialCenter,
+      initialZoom: initialZoom,
       onPan: () => setState(() => _panned = true),
       onLocateViewer: _locateViewer,
       onLocateBus: () {
@@ -535,32 +558,22 @@ class _LineScreenState extends ConsumerState<LineScreen>
     List<VehicleVM> vehicles, {
     required EdgeInsets padding,
   }) {
+    if (_skipInitialFit) {
+      _skipInitialFit = false;
+      _didInitialFit = true;
+      return;
+    }
     final bool hasActiveMap = _activeMapState != null;
     if (_didInitialFit) {
-      if (shouldLateVehicleRefit(
-        didInitialFit: true,
-        initialFitHadVehicles: _initialFitHadVehicles,
-        panned: _panned,
-        hasActiveMap: hasActiveMap,
-        hasVehicles: vehicles.isNotEmpty,
-      )) {
-        _initialFitHadVehicles = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_panned) {
-            _activeMapState?.fitToContent(padding: padding);
-          }
-        });
-      }
       return;
     }
     if (!canInitialFit(hasActiveMap: hasActiveMap)) {
       return;
     }
     _didInitialFit = true;
-    _initialFitHadVehicles = vehicles.isNotEmpty;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _activeMapState?.fitToContent(padding: padding);
+        _activeMapState?.focusOnUserOrCity(padding: padding);
       }
     });
   }
@@ -615,7 +628,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         // ignore: avoid_dynamic_calls
-        _activeMapState?.fitToContent();
+        _activeMapState?.focusOnUserOrCity();
       }
     });
   }

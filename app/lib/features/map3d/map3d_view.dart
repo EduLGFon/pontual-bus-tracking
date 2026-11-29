@@ -24,7 +24,7 @@ import 'package:pontual/ui/design/tokens/line_colors.dart';
 import 'package:pontual/ui/features/line/line_map_controls.dart';
 import 'package:pontual/ui/features/map3d/map3d_tilt_button.dart';
 import 'package:pontual/ui/features/line/line_map.dart'
-    show cityZoom, neighbourhoodZoom, vehicleFocusZoom;
+    show cityFocusCenter, cityZoom, neighbourhoodZoom, vehicleFocusZoom;
 import 'package:pontual/ui/models/vehicle_vm.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
 
@@ -48,6 +48,8 @@ class Map3dView extends StatefulWidget {
     this.panned = false,
     this.dataSaver = false,
     this.controlsBottomPadding = 12,
+    this.initialCenter,
+    this.initialZoom,
     this.modeSwitch,
     this.onLocateViewer,
     this.onLocateBus,
@@ -72,6 +74,8 @@ class Map3dView extends StatefulWidget {
   final bool panned;
   final bool dataSaver;
   final double controlsBottomPadding;
+  final latlong2.LatLng? initialCenter;
+  final double? initialZoom;
 
   /// 2D/3D switch drawn at the top of the shared overlay rail.
   final Widget? modeSwitch;
@@ -239,6 +243,15 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
   }
 
   CameraUpdate _initialCamera() {
+    if (widget.initialCenter != null) {
+      return CameraUpdate.position(
+        center: Geographic(
+          lon: widget.initialCenter!.longitude,
+          lat: widget.initialCenter!.latitude,
+        ),
+        zoom: widget.initialZoom ?? cityZoom,
+      );
+    }
     final Map3dCameraTarget target = selectMap3dCameraTarget(
       vehicleCount: widget.vehicles.length,
       routePointCount: widget.routePoints.length,
@@ -270,12 +283,58 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
       case Map3dCameraTarget.city:
         return CameraUpdate.position(
           center: Geographic(
-            lon: mapBounds.center.longitude,
-            lat: mapBounds.center.latitude,
+            lon: cityFocusCenter.longitude,
+            lat: cityFocusCenter.latitude,
           ),
           zoom: cityZoom,
         );
     }
+  }
+
+  @override
+  void focusOnUserOrCity({EdgeInsets padding = EdgeInsets.zero}) {
+    final MapController? c = _controller;
+    if (c == null) {
+      return;
+    }
+    final latlong2.LatLng? viewer = widget.viewerPosition;
+    if (viewer != null) {
+      c.moveCamera(
+        CameraUpdate.position(
+          center: Geographic(lon: viewer.longitude, lat: viewer.latitude),
+          zoom: neighbourhoodZoom,
+        ),
+      );
+      return;
+    }
+    c.moveCamera(
+      CameraUpdate.position(
+        center: Geographic(
+          lon: cityFocusCenter.longitude,
+          lat: cityFocusCenter.latitude,
+        ),
+        zoom: cityZoom,
+      ),
+    );
+  }
+
+  @override
+  CameraSnapshot get cameraSnapshot {
+    final MapController? c = _controller;
+    final CameraPosition? cam = c?.camera;
+    if (cam == null) {
+      final latlong2.LatLng center = widget.initialCenter ?? cityFocusCenter;
+      return CameraSnapshot(
+        latitude: center.latitude,
+        longitude: center.longitude,
+        zoom: widget.initialZoom ?? cityZoom,
+      );
+    }
+    return CameraSnapshot(
+      latitude: cam.center.lat,
+      longitude: cam.center.lon,
+      zoom: cam.zoom,
+    );
   }
 
   void _toggleTheme() {
@@ -584,8 +643,8 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
     c.moveCamera(
       CameraUpdate.position(
         center: Geographic(
-          lon: mapBounds.center.longitude,
-          lat: mapBounds.center.latitude,
+          lon: cityFocusCenter.longitude,
+          lat: cityFocusCenter.latitude,
         ),
         zoom: cityZoom,
       ),
