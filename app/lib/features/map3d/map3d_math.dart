@@ -43,7 +43,7 @@ const int map3dChevronCap = map3dMaxRouteArrows;
 double stopHitRadiusM(double lat, double zoom) =>
     map3dStopHitRadiusM(lat, zoom);
 
-bool map3dTiltVisible(double zoom, bool dataSaver) => !dataSaver && zoom >= 15;
+bool map3dTiltVisible(bool dataSaver) => !dataSaver;
 
 double map3dTiltTarget(bool tilted, bool dataSaver) {
   if (dataSaver) {
