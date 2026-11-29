@@ -213,8 +213,9 @@ void main() {
     );
     expect(find.text(map3dBuildingsAttribution), findsOneWidget);
     final SemanticsHandle handle = tester.ensureSemantics();
-    addTearDown(handle.dispose);
+    await tester.pump();
     expect(find.bySemanticsLabel(map3dBuildingsAttribution), findsOneWidget);
+    handle.dispose();
   });
 
   test('line screen loads the deferred 3D library through the cache', () {
