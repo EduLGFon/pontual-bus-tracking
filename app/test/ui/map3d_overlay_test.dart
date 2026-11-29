@@ -16,6 +16,7 @@ import 'package:pontual/features/map3d/map3d_style.dart';
 import 'package:pontual/features/map3d/offline_archive.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   test('marker cap is 20', () {
     expect(map3dMaxMarkers, 20);
     expect(map3dMarkerCap, 20);
@@ -192,18 +193,16 @@ void main() {
     );
   });
 
-  test('overlay substitution keeps all sources when archives 404', () {
+  test('overlay substitution keeps all sources when archives 404', () async {
+    const String bridgesUrl =
+        'https://pontual.spotnik.space/maps/missing-bridges.pmtiles';
     final String raw = File('assets/map/protomaps-light.json')
         .readAsStringSync();
-    final String substituted =
-        substitutePmtilesUrl(
-          raw,
-          'file:///data/sao_mateus.pmtiles',
-          buildingsUrl: 'https://pontual.spotnik.space/maps/missing.pmtiles',
-        ).replaceAll(
-          '{BRIDGES_URL}',
-          'https://pontual.spotnik.space/maps/missing-bridges.pmtiles',
-        );
+    final String substituted = substitutePmtilesUrl(
+      raw,
+      'file:///data/sao_mateus.pmtiles',
+      buildingsUrl: 'https://pontual.spotnik.space/maps/missing.pmtiles',
+    ).replaceAll('{BRIDGES_URL}', bridgesUrl);
     final Map<String, dynamic> style =
         jsonDecode(substituted) as Map<String, dynamic>;
     final Map<String, dynamic> sources =
@@ -226,7 +225,31 @@ void main() {
     expect(byId['buildings-3d'], 'protomaps');
     expect(byId['buildings-dense'], 'buildings');
     expect(byId['buildings-dense-3d'], 'buildings');
+    expect(byId['bridges-casing'], 'bridges');
     expect(byId['bridges-3d'], 'bridges');
+
+    final dynamic loaded = await loadMap3dStyle(
+      Brightness.light,
+      localFileUrl: 'file:///data/sao_mateus.pmtiles',
+      isWeb: true,
+    );
+    // ignore: avoid_dynamic_calls - MapStyleJson.json is not on MapStyle base.
+    final String loadedJson = loaded.json as String;
+    expect(loadedJson, isNot(contains('{BRIDGES_URL}')));
+    expect(loadedJson, contains(resolveMap3dBridgesUrl()));
+    final Map<String, dynamic> loadedStyle =
+        jsonDecode(loadedJson) as Map<String, dynamic>;
+    final Map<String, dynamic> loadedSources =
+        loadedStyle['sources'] as Map<String, dynamic>;
+    expect(loadedSources.keys.toList(), <String>[
+      'protomaps',
+      'buildings',
+      'bridges',
+    ]);
+    expect(
+      (loadedSources['bridges'] as Map<String, dynamic>)['url'],
+      'pmtiles://${resolveMap3dBridgesUrl()}',
+    );
   });
 
   testWidgets('overlay credit is visible and announced', (tester) async {

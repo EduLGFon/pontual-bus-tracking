@@ -74,6 +74,7 @@ void main() {
         'buildings-3d',
         'buildings-dense',
         'buildings-dense-3d',
+        'bridges-casing',
         'bridges-3d',
         'landuse-detail',
         'water-labels',
@@ -88,8 +89,13 @@ void main() {
         reason: path,
       );
       expect(
-        layers.indexOf(_layer(style, 'bridges-3d')),
+        layers.indexOf(_layer(style, 'bridges-casing')),
         greaterThan(layers.indexOf(_layer(style, 'roads-rail'))),
+        reason: path,
+      );
+      expect(
+        layers.indexOf(_layer(style, 'bridges-3d')),
+        equals(layers.indexOf(_layer(style, 'bridges-casing')) + 1),
         reason: path,
       );
       expect(
@@ -155,6 +161,37 @@ void main() {
       ]);
       expect(paint['fill-extrusion-color'], isA<String>());
       expect(paint['fill-extrusion-opacity'], 1);
+
+      final Map<String, dynamic> casing = _layer(style, 'bridges-casing');
+      expect(casing['type'], 'fill-extrusion');
+      expect(casing['source'], 'bridges');
+      expect(casing['source-layer'], 'bridges');
+      expect(casing['minzoom'], 15);
+      final Map<String, dynamic> casingPaint =
+          casing['paint'] as Map<String, dynamic>;
+      expect(casingPaint['fill-extrusion-height'], <dynamic>[
+        'coalesce',
+        <dynamic>['get', 'min_height'],
+        0,
+      ]);
+      expect(casingPaint['fill-extrusion-base'], <dynamic>[
+        'max',
+        0,
+        <dynamic>[
+          '-',
+          <dynamic>[
+            'coalesce',
+            <dynamic>['get', 'min_height'],
+            0,
+          ],
+          1.2,
+        ],
+      ]);
+      expect(
+        casingPaint['fill-extrusion-color'],
+        path.contains('dark') ? '#2E3A34' : '#B9B4A2',
+      );
+      expect(casingPaint['fill-extrusion-opacity'], 1);
     });
 
     test(

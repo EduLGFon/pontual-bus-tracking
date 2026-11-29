@@ -119,10 +119,18 @@ void main() {
       expect(styleHasNoThirdPartyHosts(style), isTrue);
       final Map<String, dynamic> sources =
           style['sources'] as Map<String, dynamic>;
-      expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
+      expect(sources.keys.toList(), <String>[
+        'protomaps',
+        'buildings',
+        'bridges',
+      ]);
       expect(
         (sources['buildings'] as Map<String, dynamic>)['url'],
         'pmtiles://{BUILDINGS_URL}',
+      );
+      expect(
+        (sources['bridges'] as Map<String, dynamic>)['url'],
+        'pmtiles://{BRIDGES_URL}',
       );
       final List<dynamic> layers = style['layers'] as List<dynamic>;
       expect(layers.length, greaterThan(10));

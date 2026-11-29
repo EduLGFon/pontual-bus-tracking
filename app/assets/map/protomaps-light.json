@@ -187,6 +187,19 @@
       }
     },
     {
+      "id": "bridges-casing",
+      "type": "fill-extrusion",
+      "source": "bridges",
+      "source-layer": "bridges",
+      "minzoom": 15,
+      "paint": {
+        "fill-extrusion-color": "#B9B4A2",
+        "fill-extrusion-height": ["coalesce", ["get", "min_height"], 0],
+        "fill-extrusion-base": ["max", 0, ["-", ["coalesce", ["get", "min_height"], 0], 1.2]],
+        "fill-extrusion-opacity": 1
+      }
+    },
+    {
       "id": "bridges-3d",
       "type": "fill-extrusion",
       "source": "bridges",
