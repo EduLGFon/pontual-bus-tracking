@@ -547,7 +547,7 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
             MapTopRightRail(
               modeSwitch: widget.modeSwitch,
               buildingsCredit: const Map3dBuildingsAttribution(),
-              tilt: map3dTiltVisible(_zoom, widget.dataSaver)
+              tilt: map3dTiltVisible(widget.dataSaver)
                   ? Map3dTiltButton(tilted: _tilted, onTap: _toggleTilt)
                   : null,
             ),
