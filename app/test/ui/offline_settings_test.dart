@@ -110,7 +110,7 @@ void main() {
       const OfflinePackState(
         status: OfflinePackStatus.downloading,
         bytesReceived: 10485760,
-        totalBytes: 43588635,
+        totalBytes: 43618805,
       ),
     );
     await tester.pumpWidget(wrapSection(fake));
@@ -134,8 +134,8 @@ void main() {
     final FakeOfflinePackController fake = FakeOfflinePackController(
       const OfflinePackState(
         status: OfflinePackStatus.ready,
-        bytesReceived: 43588635,
-        totalBytes: 43588635,
+        bytesReceived: 43618805,
+        totalBytes: 43618805,
       ),
     );
     await tester.pumpWidget(wrapSection(fake));
@@ -164,8 +164,8 @@ void main() {
     );
     fake.stateAfterStart = const OfflinePackState(
       status: OfflinePackStatus.ready,
-      bytesReceived: 43588635,
-      totalBytes: 43588635,
+      bytesReceived: 43618805,
+      totalBytes: 43618805,
     );
     await tester.pumpWidget(wrapSection(fake));
     await tester.pump();
