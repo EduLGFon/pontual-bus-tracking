@@ -1,100 +1,104 @@
-# Microsoft GlobalMLBuildingFootprints overlay (spike)
+# Microsoft GlobalMLBuildingFootprints overlay
 
-Reproducible steps to measure a buildings overlay for Sao Mateus (ES, Brazil)
-from Microsoft GlobalMLBuildingFootprints.
+Reproducible generator for a compact buildings overlay for Sao Mateus (ES,
+Brazil) from Microsoft GlobalMLBuildingFootprints.
 
 ## Pinned source
 
 - Dataset: Microsoft GlobalMLBuildingFootprints
 - Index (2026-11-12):
   https://bfppub.blob.core.windows.net/$web/2026-11-12/dataset-links.csv
-- Region: Brazil (quadkeys intersecting the city bbox, see below)
-- Licence: CDLA-Permissive-2.0 (see upstream LICENSE/terms)
+- Region: Brazil, pinned quadkeys
+  `211022130`, `211022131`, `211022132`, `211022133`
+  (see `build.ts` `QUADKEY_URLS` for exact part files)
+- Licence: CDLA-Permissive-2.0
 - Attribution: "© Microsoft and contributors (GlobalMLBuildingFootprints,
-  CDLA-Permissive-2.0)". When combined with OSM-derived basemap data, keep OSM
-  attribution as required by ODbL for that layer.
+  CDLA-Permissive-2.0)". Keep OSM attribution for any OSM-derived layer.
 
-## Target bbox (from project docs)
+## Default bbox (app pan bounds)
 
-- `-40.46, -19.20, -39.50, -18.39` (minLon, minLat, maxLon, maxLat)
+Default filter bbox is the app pan bounds:
 
-## What this spike does
+`-40.25, -19.05, -39.55, -18.4` (minLon, minLat, maxLon, maxLat)
 
-1. Downloads the Brazil quadkey GeoJSONL tiles (`.csv.gz`, geojsonl content)
-   that intersect the bbox.
-2. Filters features to the bbox and maps properties:
+This is `APP_BOUNDS` / `TARGET_BBOX` in `filter_buildings.ts`. To widen the
+extract (for example to the wider municipality bbox), pass `--bbox`:
+
+```sh
+deno run --allow-read --allow-write map/buildings/filter_buildings.ts \
+  --input-dir /tmp/opencode/ms-buildings/brazil_quadkeys \
+  --output /tmp/opencode/ms-buildings/buildings_wide.geojson \
+  --bbox -40.46,-19.2,-39.5, -18.39
+```
+
+Or run `build.ts` with a custom bbox? `build.ts` uses `TARGET_BBOX` (app bounds)
+by default; edit the call or filter separately for other bboxes.
+
+## What the generator does
+
+`build.ts` (reproducible end-to-end):
+
+1. Downloads the four pinned Brazil quadkey `.csv.gz` files into a cache dir
+   (skips files already present).
+2. Filters features to the app bounds bbox.
+3. Drops low-confidence footprints (`confidence < 0.7`) and tiny footprints
+   (area `< 10 m2`).
+4. Maps properties:
    - `height`: from source if numeric and not null; fallback `5` (metres)
    - `min_height`: `0`
    - `confidence` preserved when present
-3. Produces a filtered GeoJSON FeatureCollection, then converts to PMTiles via
-   tippecanoe.
+5. Rounds coordinates to 6 decimals.
+6. Builds a gzip-compressed PMTiles archive via tippecanoe.
+7. Runs `pmtiles verify`.
 
-## Commands (from repo root or tools/)
+`filter_buildings.ts` exposes the pure filter helpers and the `filterToGeoJSON`
+function used by `build.ts`.
+
+Filters applied:
+
+- Confidence: keep when `confidence >= 0.7` (missing confidence is kept).
+- Area: keep when footprint area `>= 10 m2`.
+- Bbox intersection with the target bbox.
+
+## Commands
 
 From `tools/`:
 
 ```sh
-# 1) Download the 4 intersecting Brazil quadkey files (example URLs from dataset-links.csv 2026-11-12)
-mkdir -p /tmp/opencode/ms-buildings/brazil_quadkeys
-# (see Measured run below for exact URLs used)
-
-# 2) Filter to bbox -> GeoJSON
-deno run --allow-read --allow-write map/buildings/filter_buildings.ts \
-  --input-dir /tmp/opencode/ms-buildings/brazil_quadkeys \
-  --output /tmp/opencode/ms-buildings/buildings_sao_mateus.geojson
+# Full reproducible build
+TMPDIR=/home/io/.cache/buildings-out \
+  deno run --allow-net --allow-read --allow-write --allow-run --allow-env \
+  map/buildings/build.ts \
+  --cache-dir /tmp/opencode/ms-buildings/brazil_quadkeys \
+  --output /home/io/.cache/buildings-out/buildings.pmtiles \
+  --geojson /home/io/.cache/buildings-out/buildings.geojson
 ```
 
-Build PMTiles (after building tippecanoe from source or installing it):
+Tippecanoe invocation (as performed by `build.ts`):
 
 ```sh
-/tmp/tippecanoe/tippecanoe -o /tmp/opencode/ms-buildings/buildings.pmtiles \
-  -l buildings -Z12 -z15 --drop-densest-as-needed --no-tile-compression \
-  /tmp/opencode/ms-buildings/buildings_sao_mateus.geojson
+tippecanoe -o buildings.pmtiles -l buildings \
+  -n "Pontual buildings" \
+  -N "Microsoft GlobalMLBuildingFootprints, CDLA-Permissive-2.0" \
+  -Z12 -z15 --drop-densest-as-needed \
+  buildings_filtered.geojson
 ```
+
+Tile compression is gzip (tippecanoe default); no `--no-tile-compression`.
 
 Verify:
 
 ```sh
-pmtiles verify /tmp/opencode/ms-buildings/buildings.pmtiles
+pmtiles verify buildings.pmtiles
 ```
 
-## Measured run (2026-11-28, this worktree)
+## Measured result
 
-- Quadkey tiles downloaded (all gzip geojsonl, Brazil region):
-  - `211022130` (part-00180..., 5.4 MB compressed) —
-    https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Brazil/quadkey=211022130/part-00180-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz
-  - `211022131` (part-00127..., 3.9 MB compressed) —
-    https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Brazil/quadkey=211022131/part-00127-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz
-  - `211022132` (part-00065..., 9.9 MB compressed) —
-    https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Brazil/quadkey=211022132/part-00065-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz
-  - `211022133` (part-00004..., 5.4 MB compressed) —
-    https://bfppub.z5.web.core.windows.net/2026-11-12/global-buildings.geojsonl/RegionName=Brazil/quadkey=211022133/part-00004-4b4e6876-7466-49a9-940f-834dab87ccde.c000.csv.gz
-- Total downloaded (compressed): ~24.6 MB
-- Filtered GeoJSON: `/tmp/opencode/ms-buildings/buildings_sao_mateus.geojson`
-  (56 MB, 161592 features). Heights fallback applied (`height=5`,
-  `min_height=0`) for null/missing heights.
-- tippecanoe: built from source (felt/tippecanoe, clone --depth 1) in
-  `/tmp/tippecanoe`; command:
-  `/tmp/tippecanoe/tippecanoe -o /tmp/opencode/ms-buildings/buildings.pmtiles -l buildings -Z12 -z15 --drop-densest-as-needed --no-tile-compression /tmp/opencode/ms-buildings/buildings_sao_mateus.geojson`
-- PMTiles output: `/tmp/opencode/ms-buildings/buildings.pmtiles`, 21.72 MB
-  (22772988 bytes). `pmtiles verify` passed.
-- Build time (filter + tippecanoe): filter under ~30s; tippecanoe run completed
-  (progress to 100%) on this machine.
-
-## Evaluation (recommendation)
-
-- **Coverage**: ~161.6k building footprints in the bbox is a large increase vs
-  OSM-only (~560 ways in a ~2.5 km radius noted in context). Worth adopting for
-  visual density in 3D tilt views.
-- **Heights**: No reliable heights in this source; fallback 5 m is coarse. A
-  later pass could join OSM heights/tags or evaluate other sources (e.g. Google
-  Open Buildings 2.5D, different licence) if needed.
-- **Size/cost**: 21.72 MB (22772988 bytes) PMTiles for the full bbox is
-  reasonable for static hosting with range requests; should be tested for render
-  performance on target devices.
-- **Next step to ship**: add a `buildings` source+layer to the MapLibre style
-  (separate layer), host `buildings.pmtiles` on the static host, load only in 3D
-  view with care for performance; add attribution in UI.
+- Archive: `/home/io/.cache/buildings-out/buildings.pmtiles`
+- Size: 6549073 bytes (~6.5 MB)
+- `pmtiles verify` passes.
+- Two builds to different output paths produce identical byte sizes
+  (6549073 bytes).
 
 ## Notes
 
