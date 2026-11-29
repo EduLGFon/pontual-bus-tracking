@@ -21,22 +21,12 @@ import 'package:pontual/ui/design/components/route_direction_layer.dart'
     show RouteArrow, routeArrowPlacements;
 import 'package:pontual/ui/design/components/vehicle_marker.dart';
 import 'package:pontual/ui/design/tokens/line_colors.dart';
-import 'package:pontual/ui/design/tokens/spacing.dart';
 import 'package:pontual/ui/features/line/line_map_controls.dart';
 import 'package:pontual/ui/features/map3d/map3d_tilt_button.dart';
 import 'package:pontual/ui/features/line/line_map.dart'
     show cityZoom, neighbourhoodZoom, vehicleFocusZoom;
 import 'package:pontual/ui/models/vehicle_vm.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
-
-/// Height of the shared OSM chip (see line_map_controls.dart).
-const double _osmAttributionHeight = 28;
-
-/// Gap between the stacked top-right attribution pills.
-const double _attributionGap = 4;
-
-/// Diameter of the shared circular map buttons.
-const double _mapCircleButtonSize = 44;
 
 /// Opt-in 3D map view. Mounts only when the mode is 3D.
 class Map3dView extends StatefulWidget {
@@ -58,6 +48,7 @@ class Map3dView extends StatefulWidget {
     this.panned = false,
     this.dataSaver = false,
     this.controlsBottomPadding = 12,
+    this.modeSwitch,
     this.onLocateViewer,
     this.onLocateBus,
     this.onUnavailable,
@@ -81,6 +72,10 @@ class Map3dView extends StatefulWidget {
   final bool panned;
   final bool dataSaver;
   final double controlsBottomPadding;
+
+  /// 2D/3D switch drawn at the top of the shared overlay rail.
+  final Widget? modeSwitch;
+
   final VoidCallback? onLocateViewer;
   final VoidCallback? onLocateBus;
   final VoidCallback? onUnavailable;
@@ -508,13 +503,6 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
             WidgetLayer(markers: vehicleMarkers),
             WidgetLayer(markers: chevrons),
             WidgetLayer(markers: viewerMarkers),
-            if (map3dTiltVisible(_zoom, widget.dataSaver))
-              MapAlign(
-                alignment: Alignment.topRight,
-                children: <Widget>[
-                  Map3dTiltButton(tilted: _tilted, onTap: _toggleTilt),
-                ],
-              ),
             if (MediaQuery.of(context).accessibleNavigation)
               WidgetLayer(
                 markers: <Marker>[
@@ -553,33 +541,15 @@ class Map3dViewState extends State<Map3dView> implements MapCameraControls {
                 ],
               ),
             const MapBackButton(),
-            const MapAttributionChip(),
-            Positioned(
-              top:
-                  Space.x3 +
-                  _osmAttributionHeight +
-                  _attributionGap +
-                  MediaQuery.paddingOf(context).top,
-              right: Space.x3,
-              child: const Map3dBuildingsAttribution(),
-            ),
-            // Placed under the back button: the right edge is reserved for
-            // the stacked OSM and Microsoft attribution chips.
-            Positioned(
-              top:
-                  Space.x3 +
-                  _mapCircleButtonSize +
-                  Space.x2 +
-                  MediaQuery.paddingOf(context).top,
-              left: Space.x3,
-              child: MapCircleButton(
-                icon: _mapDark ? Icons.light_mode : Icons.dark_mode,
-                semanticLabel: _mapDark ? 'Mapa claro' : 'Mapa escuro',
-                fill: Theme.of(context).colorScheme.surface
-                    .withValues(alpha: 0.9),
-                border: Theme.of(context).colorScheme.outline,
-                onTap: _toggleTheme,
-              ),
+            // Under the back button on the left; the right edge belongs to
+            // the single overlay rail.
+            MapDarkModeToggle(dark: _mapDark, onTap: _toggleTheme),
+            MapTopRightRail(
+              modeSwitch: widget.modeSwitch,
+              buildingsCredit: const Map3dBuildingsAttribution(),
+              tilt: map3dTiltVisible(_zoom, widget.dataSaver)
+                  ? Map3dTiltButton(tilted: _tilted, onTap: _toggleTilt)
+                  : null,
             ),
             if (widget.panned)
               MapLocateControls(
