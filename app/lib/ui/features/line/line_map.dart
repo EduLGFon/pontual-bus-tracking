@@ -103,6 +103,7 @@ class LineMap extends StatefulWidget {
     this.personalStopLabel,
     this.panned = false,
     this.controlsBottomPadding = Space.x3,
+    this.modeSwitch,
     super.key,
   });
 
@@ -117,6 +118,10 @@ class LineMap extends StatefulWidget {
 
   /// Test-only HTTP client for tiles. Null uses the real network.
   final http.Client? httpClient;
+
+  /// 2D/3D switch drawn at the top of the shared overlay rail. Null in
+  /// tests and embeds that do not offer the mode change.
+  final Widget? modeSwitch;
 
   /// Route polyline points, empty until route data exists.
   final List<LatLng> routePoints;
@@ -633,27 +638,18 @@ class LineMapState extends State<LineMap> implements MapCameraControls {
           ),
         ),
         const MapBackButton(),
-        const MapAttributionChip(),
-        Positioned(
-          top: Space.x12,
-          right: Space.x2,
-          child: Material(
-            color: colors.surface.withValues(alpha: 0.9),
-            shape: const CircleBorder(),
-            child: IconButton(
-              tooltip: _mapDark ? 'Mapa claro' : 'Mapa escuro',
-              icon: Icon(_mapDark ? Icons.light_mode : Icons.dark_mode),
-              onPressed: () {
-                setState(() => _mapDark = !_mapDark);
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  if (mounted && !_tileReset.isClosed) {
-                    _tileReset.add(null);
-                  }
-                });
-              },
-            ),
-          ),
+        MapDarkModeToggle(
+          dark: _mapDark,
+          onTap: () {
+            setState(() => _mapDark = !_mapDark);
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && !_tileReset.isClosed) {
+                _tileReset.add(null);
+              }
+            });
+          },
         ),
+        MapTopRightRail(modeSwitch: widget.modeSwitch),
         if (widget.panned)
           MapLocateControls(
             bottomPadding: widget.controlsBottomPadding,

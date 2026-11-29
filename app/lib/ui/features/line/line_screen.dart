@@ -436,6 +436,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
               return map3d.Map3dView(
                 key: _map3dKey,
                 lineKey: code,
+                modeSwitch: const MapModeSwitch(),
                 vehicles: vehicles,
                 routePoints: routePoints,
                 returnRoutePoints: returnRoutePoints,
@@ -460,16 +461,9 @@ class _LineScreenState extends ConsumerState<LineScreen>
             },
           )
         : _buildLineMap(vehicles, personal, controlsBottomPadding);
-    return Stack(
-      children: <Widget>[
-        Positioned.fill(child: map),
-        const Positioned(
-          top: Space.x2,
-          right: Space.x2,
-          child: MapModeSwitch(),
-        ),
-      ],
-    );
+    // The map widget owns the overlay rail, so the switch is a parameter
+    // instead of a second Positioned that could drift over the chips.
+    return map;
   }
 
   Widget _buildLineMap(
@@ -502,6 +496,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
       // the map when the sheet moves.
       key: _mapKey,
       lineKey: code,
+      modeSwitch: const MapModeSwitch(),
       vehicles: vehicles,
       tileUrlTemplate: tileUrl,
       stops: stops,
