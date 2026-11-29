@@ -36,12 +36,76 @@ void main() {
     );
   });
 
-  test('style substitution fills the tiles URL and keeps unknown docs', () {
+  test('style substitution fills both tokens and keeps unknown docs', () {
     expect(
       substitutePmtilesUrl('pmtiles://{PMTILES_URL}', 'file:///a.pmtiles'),
       'pmtiles://file:///a.pmtiles',
     );
+    const String doc =
+        '{"city":"pmtiles://{PMTILES_URL}","buildings":"pmtiles://{BUILDINGS_URL}"}';
+    expect(
+      substitutePmtilesUrl(
+        doc,
+        'file:///a.pmtiles',
+        buildingsUrl: 'https://pontual.spotnik.space/maps/buildings.pmtiles',
+      ),
+      '{"city":"pmtiles://file:///a.pmtiles",'
+      '"buildings":"pmtiles://https://pontual.spotnik.space/maps/buildings.pmtiles"}',
+    );
     expect(substitutePmtilesUrl('{"a":1}', 'file:///a.pmtiles'), '{"a":1}');
+  });
+
+  test('third-party hosts are rejected, own host and tokens are allowed', () {
+    expect(
+      styleHasNoThirdPartyHosts(<String, dynamic>{
+        'glyphs': 'fonts/{fontstack}/{range}.pbf',
+        'sources': <String, dynamic>{
+          'protomaps': <String, dynamic>{'url': 'pmtiles://{PMTILES_URL}'},
+          'buildings': <String, dynamic>{'url': 'pmtiles://{BUILDINGS_URL}'},
+        },
+      }),
+      isTrue,
+    );
+    expect(
+      styleHasNoThirdPartyHosts(<String, dynamic>{
+        'glyphs': 'fonts/{fontstack}/{range}.pbf',
+        'sources': <String, dynamic>{
+          'buildings': <String, dynamic>{
+            'url': 'https://pontual.spotnik.space/maps/buildings.pmtiles',
+          },
+        },
+      }),
+      isTrue,
+    );
+    expect(
+      styleHasNoThirdPartyHosts(<String, dynamic>{
+        'glyphs': 'fonts/{fontstack}/{range}.pbf',
+        'sources': <String, dynamic>{
+          'buildings': <String, dynamic>{
+            'url': 'https://third-party.example/buildings.pmtiles',
+          },
+        },
+      }),
+      isFalse,
+    );
+    expect(
+      styleHasNoThirdPartyHosts(<String, dynamic>{
+        'glyphs': 'https://third-party.example/fonts/{range}.pbf',
+        'sources': <String, dynamic>{},
+      }),
+      isFalse,
+    );
+    expect(
+      styleHasNoThirdPartyHosts(<String, dynamic>{
+        'glyphs': 'fonts/{fontstack}/{range}.pbf',
+        'sources': <String, dynamic>{
+          'buildings': <String, dynamic>{
+            'url': 'https://pontual.spotnik.space.evil.example/b.pmtiles',
+          },
+        },
+      }),
+      isFalse,
+    );
   });
 
   for (final String path in <String>[
@@ -55,7 +119,11 @@ void main() {
       expect(styleHasNoThirdPartyHosts(style), isTrue);
       final Map<String, dynamic> sources =
           style['sources'] as Map<String, dynamic>;
-      expect(sources, contains('protomaps'));
+      expect(sources.keys.toList(), <String>['protomaps', 'buildings']);
+      expect(
+        (sources['buildings'] as Map<String, dynamic>)['url'],
+        'pmtiles://{BUILDINGS_URL}',
+      );
       final List<dynamic> layers = style['layers'] as List<dynamic>;
       expect(layers.length, greaterThan(10));
       final Set<String> ids = <String>{
