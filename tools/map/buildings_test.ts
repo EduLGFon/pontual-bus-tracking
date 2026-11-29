@@ -6,11 +6,11 @@ import {
   TARGET_BBOX,
 } from "./buildings/filter_buildings.ts";
 
-Deno.test("TARGET_BBOX matches expected city bbox", () => {
-  assertEquals(TARGET_BBOX.minLon, -40.46);
-  assertEquals(TARGET_BBOX.minLat, -19.20);
-  assertEquals(TARGET_BBOX.maxLon, -39.50);
-  assertEquals(TARGET_BBOX.maxLat, -18.39);
+Deno.test("TARGET_BBOX matches app bounds", () => {
+  assertEquals(TARGET_BBOX.minLon, -40.25);
+  assertEquals(TARGET_BBOX.minLat, -19.05);
+  assertEquals(TARGET_BBOX.maxLon, -39.55);
+  assertEquals(TARGET_BBOX.maxLat, -18.4);
 });
 
 Deno.test("bboxIntersects returns true for overlapping boxes", () => {

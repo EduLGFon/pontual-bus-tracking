@@ -76,31 +76,29 @@ Deno.test("keepFeature drops low confidence and tiny area", () => {
   };
   assertEquals(keepFeature(lowConf as never), false);
 
+  // A genuinely sub-10 m2 footprint must be dropped.
   const tiny = {
     properties: { confidence: 0.9 },
     geometry: {
       type: "Polygon",
       coordinates: [[
         [-40.0, -19.0],
-        [-40.0, -18.9999],
-        [-39.9999, -18.9999],
-        [-39.9999, -19.0],
+        [-40.0, -18.99998],
+        [-39.99998, -18.99998],
+        [-39.99998, -19.0],
         [-40.0, -19.0],
       ]],
     },
   };
-  // area may or may not be <10; check predicate consistency with helper
-  const area = geometryAreaM2(tiny.geometry);
-  assertEquals(keepFeature(tiny as never), area >= MIN_AREA_M2);
+  assertEquals(geometryAreaM2(tiny.geometry) < MIN_AREA_M2, true);
+  assertEquals(keepFeature(tiny as never), false);
 
   const good = {
     properties: { confidence: 0.9 },
     geometry: { type: "Polygon", coordinates: [big] },
   };
-  assertEquals(
-    keepFeature(good as never),
-    geometryAreaM2(good.geometry) >= MIN_AREA_M2,
-  );
+  assertEquals(geometryAreaM2(good.geometry) >= MIN_AREA_M2, true);
+  assertEquals(keepFeature(good as never), true);
 });
 
 Deno.test("filterFeatures maps properties", () => {

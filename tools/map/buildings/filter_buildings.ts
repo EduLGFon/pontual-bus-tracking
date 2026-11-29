@@ -14,10 +14,8 @@ export const APP_BOUNDS = {
   maxLat: -18.4,
 };
 
-// Backwards/alternate names for the same default bbox.
+// Canonical default bbox (app pan bounds). Kept as the single default name.
 export const TARGET_BBOX = APP_BOUNDS;
-export const DEFAULT_BBOX = APP_BOUNDS;
-export const APP_BBOX = APP_BOUNDS;
 
 // Wider municipality/extract bbox (kept for reference, not the default).
 export const CITY_BBOX = {
@@ -26,8 +24,6 @@ export const CITY_BBOX = {
   maxLon: -39.5,
   maxLat: -18.39,
 };
-export const MUNICIPALITY_BBOX = CITY_BBOX;
-export const EXTRACT_BBOX = CITY_BBOX;
 
 export const MIN_CONFIDENCE = 0.7;
 export const MIN_AREA_M2 = 10;
@@ -117,11 +113,7 @@ export function geometryAreaM2(geom: unknown): number {
   return 0;
 }
 
-// Aliases for area helpers.
-export const areaM2 = geometryAreaM2;
-export const featureAreaM2 = (f: { geometry?: unknown }) =>
-  geometryAreaM2(f?.geometry);
-export const geomAreaM2 = geometryAreaM2;
+// (no aliases; geometryAreaM2 is the canonical helper)
 
 export function mapProperties(
   props: Record<string, unknown>,
@@ -157,10 +149,7 @@ export function keepFeature(
   return true;
 }
 
-// Aliases for the keep predicate.
-export const shouldKeep = keepFeature;
-export const filterFeature = keepFeature;
-export const keepBuilding = keepFeature;
+// (no aliases; keepFeature is the canonical predicate)
 
 export function filterFeatures(
   features: unknown[],
