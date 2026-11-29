@@ -91,6 +91,7 @@ void main() {
 
     expect(fake.refreshCalls, 1);
     expect(find.text(offlinePackSectionTitle), findsOneWidget);
+    expect(find.text(offlinePackRowTitle), findsOneWidget);
     expect(find.textContaining(offlinePackSizeLabel), findsWidgets);
     expect(find.text('Baixar'), findsOneWidget);
     expect(hasSemanticLabel(tester, 'Baixar'), isTrue);
@@ -140,6 +141,7 @@ void main() {
     await tester.pumpWidget(wrapSection(fake));
     await tester.pump();
 
+    expect(find.text(offlinePackRowTitle), findsOneWidget);
     expect(find.text('Mapa offline pronto (41,6 MB)'), findsOneWidget);
     expect(
       find.text('O mapa 3D usará o arquivo na próxima vez que abrir.'),

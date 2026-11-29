@@ -125,9 +125,6 @@ class SettingsScreen extends ConsumerWidget {
                 ),
               ],
             ),
-            // Native-only: renders nothing on web and on unsupported
-            // platforms. The controller refreshes once when it mounts.
-            const OfflinePackSection(),
             SettingsSection(
               title: UiStrings.sectionPrivacyHelp,
               subtitle: UiStrings.privacySummary,
@@ -164,6 +161,10 @@ class SettingsScreen extends ConsumerWidget {
                   ),
               ],
             ),
+            // Native-only: renders nothing on web and on unsupported
+            // platforms. The controller refreshes once when it mounts.
+            // Kept below Privacy so that section stays above the fold.
+            const OfflinePackSection(),
             SettingsSection(
               title: UiStrings.sectionAbout,
               children: <Widget>[

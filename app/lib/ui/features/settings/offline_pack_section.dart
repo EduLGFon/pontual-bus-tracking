@@ -15,6 +15,10 @@ import 'package:pontual/ui/features/settings/settings_section.dart';
 /// Section title in pt-BR.
 const String offlinePackSectionTitle = 'Mapa offline';
 
+/// Distinct row title, kept stable across every state so it never repeats
+/// the section header.
+const String offlinePackRowTitle = 'Mapa da cidade 3D';
+
 /// Known archive size in MiB, formatted for pt-BR.
 const String offlinePackSizeLabel = '41,6 MB';
 
@@ -121,7 +125,7 @@ class _PackRow extends StatelessWidget {
   String get _semanticLabel {
     return switch (state.status) {
       OfflinePackStatus.idle =>
-        '$offlinePackSectionTitle, $offlinePackSizeLabel, $_downloadAction',
+        '$offlinePackRowTitle, $offlinePackSizeLabel, $_downloadAction',
       OfflinePackStatus.downloading => '$_downloadingTitle, $_description',
       OfflinePackStatus.ready => _readyLabel,
       OfflinePackStatus.error => '$_errorTitle, $_description',
@@ -130,13 +134,9 @@ class _PackRow extends StatelessWidget {
   }
 
   String get _title {
-    return switch (state.status) {
-      OfflinePackStatus.idle => offlinePackSectionTitle,
-      OfflinePackStatus.downloading => _downloadingTitle,
-      OfflinePackStatus.ready => 'Mapa 3D salvo',
-      OfflinePackStatus.error => _errorTitle,
-      OfflinePackStatus.unsupported => '',
-    };
+    return state.status == OfflinePackStatus.unsupported
+        ? ''
+        : offlinePackRowTitle;
   }
 
   @override
