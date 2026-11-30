@@ -11,9 +11,9 @@ deno run --allow-net --allow-read --allow-write --allow-run --allow-env \
   map/bridges/build.ts
 ```
 
-Defaults cache XML and write outputs under `/tmp/opencode/osm-bridges`.
-Override with `--cache-dir`, `--geojson`, `--output`. Tippecanoe and pmtiles
-binaries are located via `TIPPECANOE_BIN` / `PMTILES_BIN` env vars.
+Defaults cache XML and write outputs under `/tmp/opencode/osm-bridges`. Override
+with `--cache-dir`, `--geojson`, `--output`. Tippecanoe and pmtiles binaries are
+located via `TIPPECANOE_BIN` / `PMTILES_BIN` env vars.
 
 ## Data
 

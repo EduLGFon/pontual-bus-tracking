@@ -8,9 +8,8 @@ Brazil) from Microsoft GlobalMLBuildingFootprints.
 - Dataset: Microsoft GlobalMLBuildingFootprints
 - Index (2026-11-12):
   https://bfppub.blob.core.windows.net/$web/2026-11-12/dataset-links.csv
-- Region: Brazil, pinned quadkeys
-  `211022130`, `211022131`, `211022132`, `211022133`
-  (see `build.ts` `QUADKEY_URLS` for exact part files)
+- Region: Brazil, pinned quadkeys `211022130`, `211022131`, `211022132`,
+  `211022133` (see `build.ts` `QUADKEY_URLS` for exact part files)
 - Licence: CDLA-Permissive-2.0
 - Attribution: "© Microsoft and contributors (GlobalMLBuildingFootprints,
   CDLA-Permissive-2.0)". Keep OSM attribution for any OSM-derived layer.
@@ -97,8 +96,8 @@ pmtiles verify buildings.pmtiles
 - Archive: `/home/io/.cache/buildings-out/buildings.pmtiles`
 - Size: 6549073 bytes (~6.5 MB)
 - `pmtiles verify` passes.
-- Two builds to different output paths produce identical byte sizes
-  (6549073 bytes).
+- Two builds to different output paths produce identical byte sizes (6549073
+  bytes).
 
 ## Notes
 
