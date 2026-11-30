@@ -94,7 +94,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     final File part = File('${finalFile.path}.part');
     final int offset = _resumableOffset(part);
     final ({http.StreamedResponse response, int startAt, int total})? opened =
-        await _open(offset, emit);
+        await _open(offset, emit, part: part);
     if (opened == null) return;
     await _pump(
       opened.response,
@@ -164,8 +164,10 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
 
   Future<({http.StreamedResponse response, int startAt, int total})?> _open(
     int offset,
-    void Function(OfflinePackState) emit,
-  ) async {
+    void Function(OfflinePackState) emit, {
+    File? part,
+    bool retried416 = false,
+  }) async {
     final http.Request request = http.Request('GET', Uri.parse(url));
     if (offset > 0) request.headers['Range'] = 'bytes=$offset-';
     final http.StreamedResponse response;
@@ -179,6 +181,23 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       await response.stream.drain<void>();
       return null;
     }
+    // HTTP 416: the resume offset is past the end of the remote file (stale
+    // size). Drop the partial file and retry once from the beginning.
+    if (response.statusCode == 416) {
+      await response.stream.drain<void>();
+      if (part != null) {
+        try {
+          if (part.existsSync()) await part.delete();
+        } catch (_) {
+          // Best-effort cleanup; a fresh write truncates anyway.
+        }
+      }
+      if (!retried416) {
+        return _open(0, emit, part: part, retried416: true);
+      }
+      emit(_error('Download failed (HTTP 416)'));
+      return null;
+    }
     if (response.statusCode != 200 && response.statusCode != 206) {
       await response.stream.drain<void>();
       emit(_error('Download failed (HTTP ${response.statusCode})'));
@@ -186,11 +205,28 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     }
     // A 200 ignores our Range: discard the partial bytes and start over.
     final int startAt = response.statusCode == 206 ? offset : 0;
-    return (
-      response: response,
-      startAt: startAt,
-      total: _totalOf(response, startAt),
-    );
+    final int total = _totalOf(response, startAt);
+    // The remote file size must match the expected archive size. A mismatch
+    // means the host still serves an outdated file: drop the partial data and
+    // surface an actionable message instead of looping on 416.
+    if (total != expectedBytes) {
+      await response.stream.drain<void>();
+      if (part != null) {
+        try {
+          if (part.existsSync()) await part.delete();
+        } catch (_) {
+          // Best-effort cleanup.
+        }
+      }
+      emit(
+        _error(
+          'Arquivo do servidor desatualizado (host file outdated, mismatch): '
+          '$total/$expectedBytes bytes',
+        ),
+      );
+      return null;
+    }
+    return (response: response, startAt: startAt, total: total);
   }
 
   Future<void> _pump(
