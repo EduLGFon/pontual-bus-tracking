@@ -281,6 +281,72 @@ void main() {
     expect(partFile().readAsBytesSync(), archive.sublist(0, 5));
   });
 
+  test('HTTP 416 restarts from zero and succeeds', () async {
+    partFile().writeAsBytesSync(archive.sublist(0, 4));
+    final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
+      if (req.headers['Range'] == 'bytes=4-') {
+        return _response(<int>[], 416);
+      }
+      return _response(
+        archive,
+        200,
+        headers: <String, String>{'content-length': '${archive.length}'},
+      );
+    });
+    makeBackend(client);
+    final List<OfflinePackState> states = <OfflinePackState>[];
+
+    await backend.start(states.add);
+
+    expect(client.requests.length, 2);
+    expect(client.requests.first.headers['Range'], 'bytes=4-');
+    expect(client.requests.last.headers['Range'], isNull);
+    expect(states.last.status, OfflinePackStatus.ready);
+    expect(partFile().existsSync(), isFalse);
+  });
+
+  test(
+    'remote total mismatch surfaces guidance and deletes the part',
+    () async {
+      final _FakePackClient client = _FakePackClient(
+        (_) => _response(
+          archive,
+          200,
+          headers: <String, String>{'content-length': '${archive.length}'},
+        ),
+      );
+      makeBackend(client, expectedBytes: archive.length + 3);
+      final List<OfflinePackState> states = <OfflinePackState>[];
+
+      await backend.start(states.add);
+
+      expect(states.last.status, OfflinePackStatus.error);
+      expect(states.last.errorMessage, contains('desatualizado'));
+      expect(states.last.errorMessage, contains('${archive.length}'));
+      expect(states.last.errorMessage, contains('${archive.length + 3}'));
+      expect(partFile().existsSync(), isFalse);
+    },
+  );
+
+  test('oversize part is deleted and download restarts', () async {
+    partFile().writeAsBytesSync(List<int>.filled(archive.length + 5, 0));
+    final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
+      expect(req.headers['Range'], isNull);
+      return _response(
+        archive,
+        200,
+        headers: <String, String>{'content-length': '${archive.length}'},
+      );
+    });
+    makeBackend(client);
+    final List<OfflinePackState> states = <OfflinePackState>[];
+
+    await backend.start(states.add);
+
+    expect(states.last.status, OfflinePackStatus.ready);
+    expect(partFile().existsSync(), isFalse);
+  });
+
   test(
     'web backend and controller report unsupported without storage',
     () async {
