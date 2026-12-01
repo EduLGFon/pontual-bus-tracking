@@ -234,4 +234,38 @@ void main() {
     expect(fake.refreshCalls, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('downloading shows the served total, not the estimate', (
+    WidgetTester tester,
+  ) async {
+    // A fresh deploy rebuilds the archive, so the served size moves.
+    // 46137344 bytes formats to 44,0 MB.
+    final FakeOfflinePackController fake = FakeOfflinePackController(
+      const OfflinePackState(
+        status: OfflinePackStatus.downloading,
+        bytesReceived: 10485760,
+        totalBytes: 46137344,
+      ),
+    );
+    await tester.pumpWidget(wrapSection(fake));
+    await tester.pump();
+    expect(find.text('10,0 MB de 44,0 MB'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ready shows the served total, not the estimate', (
+    WidgetTester tester,
+  ) async {
+    final FakeOfflinePackController fake = FakeOfflinePackController(
+      const OfflinePackState(
+        status: OfflinePackStatus.ready,
+        bytesReceived: 46137344,
+        totalBytes: 46137344,
+      ),
+    );
+    await tester.pumpWidget(wrapSection(fake));
+    await tester.pump();
+    expect(find.text('Mapa offline pronto (44,0 MB)'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

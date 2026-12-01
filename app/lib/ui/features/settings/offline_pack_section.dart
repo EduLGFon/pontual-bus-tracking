@@ -19,7 +19,9 @@ const String offlinePackSectionTitle = 'Mapa offline';
 /// the section header.
 const String offlinePackRowTitle = 'Mapa da cidade 3D';
 
-/// Known archive size in MiB, formatted for pt-BR.
+/// Estimated archive size in MiB, formatted for pt-BR.
+/// Used before the served total is known; downloading and ready states show
+/// the actual total from response headers once available.
 const String offlinePackSizeLabel = '41,6 MB';
 
 const String _idleDescription =
@@ -29,7 +31,6 @@ const String _downloadAction = 'Baixar';
 const String _cancelAction = 'Cancelar';
 const String _deleteAction = 'Excluir';
 const String _retryAction = 'Tentar novamente';
-const String _readyLabel = 'Mapa offline pronto ($offlinePackSizeLabel)';
 const String _nextOpenNote =
     'O mapa 3D usará o arquivo na próxima vez que abrir.';
 const String _downloadingTitle = 'Baixando mapa 3D';
@@ -108,12 +109,20 @@ class _PackRow extends StatelessWidget {
   final VoidCallback onCancel;
   final VoidCallback onDelete;
 
+  /// Archive size label: the served total when known, else the estimate.
+  /// The static deploy rebuilds the archive from the newest Protomaps build,
+  /// so the exact size moves between deploys.
+  String get _sizeLabel {
+    if (state.totalBytes > 0) return _formatMb(state.totalBytes);
+    return offlinePackSizeLabel;
+  }
+
   String get _description {
     return switch (state.status) {
       OfflinePackStatus.idle => _idleDescription,
       OfflinePackStatus.downloading =>
-        '${_formatMb(state.bytesReceived)} de $offlinePackSizeLabel',
-      OfflinePackStatus.ready => _readyLabel,
+        '${_formatMb(state.bytesReceived)} de $_sizeLabel',
+      OfflinePackStatus.ready => 'Mapa offline pronto ($_sizeLabel)',
       OfflinePackStatus.error =>
         state.errorMessage?.isNotEmpty == true
             ? state.errorMessage!
@@ -125,9 +134,9 @@ class _PackRow extends StatelessWidget {
   String get _semanticLabel {
     return switch (state.status) {
       OfflinePackStatus.idle =>
-        '$offlinePackRowTitle, $offlinePackSizeLabel, $_downloadAction',
+        '$offlinePackRowTitle, $_sizeLabel, $_downloadAction',
       OfflinePackStatus.downloading => '$_downloadingTitle, $_description',
-      OfflinePackStatus.ready => _readyLabel,
+      OfflinePackStatus.ready => 'Mapa offline pronto ($_sizeLabel)',
       OfflinePackStatus.error => '$_errorTitle, $_description',
       OfflinePackStatus.unsupported => '',
     };

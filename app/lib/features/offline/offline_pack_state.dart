@@ -111,7 +111,7 @@ abstract class OfflinePackBackend {
   /// Stops the active HTTP stream and keeps the `.part` file.
   void cancel();
 
-  /// Deletes the final file and the `.part` file.
+  /// Deletes the final file, the `.part` file and its validator sidecar.
   Future<OfflinePackState> delete();
 
   /// Stops any active stream and releases resources owned by the backend.

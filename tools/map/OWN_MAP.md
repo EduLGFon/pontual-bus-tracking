@@ -42,4 +42,6 @@ Risks:
   phones.
 - 41.6 MB one-time download on Android; needs progress UI and retry.
 - ODbL attribution and public file hosting obligations must stay intact.
-- Upstream Protomaps build pin can 404; refresh routine in `docs/maps.md` 4.
+- Upstream Protomaps deletes old daily builds after a few days; `map-extract`
+  follows the newest published build and only pins when `PROTOMAPS_BUILD` or
+  `protomaps_build` is set.
