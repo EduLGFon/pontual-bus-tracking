@@ -126,6 +126,10 @@ jobs:
           echo "baked API origin: ${{ steps.origins.outputs.api }}"
       - name: Build offline map tiles
         working-directory: tools
+        env:
+          # Unset follows the newest published Protomaps daily build.
+          # Set the repo variable to YYYYMMDD to pin a build.
+          PROTOMAPS_BUILD: ${{ vars.PROTOMAPS_BUILD }}
         run: |
           curl -fsSL -o /tmp/pmtiles.tar.gz https://github.com/protomaps/go-pmtiles/releases/download/v1.31.2/go-pmtiles_1.31.2_Linux_x86_64.tar.gz
           tar xzf /tmp/pmtiles.tar.gz -C /tmp pmtiles
@@ -140,8 +144,14 @@ jobs:
           mv /tmp/sao_mateus-none.pmtiles ../build/sao_mateus.pmtiles
           pmtiles verify ../build/sao_mateus.pmtiles
           pmtiles show ../build/sao_mateus.pmtiles | grep -q 'internal compression: none'
-          EXPECTED=$(grep -oE 'offlineArchiveExpectedBytes = [0-9]+' ../app/lib/features/offline/offline_pack_state.dart | grep -oE '[0-9]+')
-          test "$(stat -c%s ../build/sao_mateus.pmtiles)" -eq "$EXPECTED"
+          SIZE=$(stat -c%s ../build/sao_mateus.pmtiles)
+          echo "sao_mateus.pmtiles: $SIZE bytes"
+          # map-extract follows the newest Protomaps daily build, so the
+          # archive size moves between deploys. Gate only an obviously
+          # broken extract; the app validates downloads against the served
+          # Content-Length instead of a baked-in size.
+          test "$SIZE" -ge 10485760
+          test "$SIZE" -le 67108864
       - name: Build buildings overlay
         working-directory: tools
         run: |

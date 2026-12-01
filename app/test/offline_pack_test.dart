@@ -51,6 +51,13 @@ void main() {
 
   File finalFile() => File('${tempDir.path}/$offlineArchiveFileName');
   File partFile() => File('${finalFile().path}.part');
+  File partMetaFile() => File('${partFile().path}.meta');
+
+  /// Seeds a resumable part with the HTTP validator the backend stores.
+  void seedPart(List<int> bytes, {String validator = '"v1"'}) {
+    partFile().writeAsBytesSync(bytes);
+    partMetaFile().writeAsStringSync(validator);
+  }
 
   OfflinePackBackend makeBackend(http.BaseClient client, {int? expectedBytes}) {
     backend = createOfflinePackBackend(
@@ -75,7 +82,10 @@ void main() {
       (_) => _response(
         archive,
         200,
-        headers: <String, String>{'content-length': '${archive.length}'},
+        headers: <String, String>{
+          'content-length': '${archive.length}',
+          'etag': '"v1"',
+        },
       ),
     );
     makeBackend(client);
@@ -89,12 +99,14 @@ void main() {
     expect(states.last.totalBytes, archive.length);
     expect(finalFile().readAsBytesSync(), archive);
     expect(partFile().existsSync(), isFalse);
+    expect(partMetaFile().existsSync(), isFalse);
   });
 
   test('resume sends a Range header and uses Content-Range total', () async {
-    partFile().writeAsBytesSync(archive.sublist(0, 4));
+    seedPart(archive.sublist(0, 4));
     final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
       expect(req.headers['Range'], 'bytes=4-');
+      expect(req.headers['If-Range'], '"v1"');
       return _response(
         archive.sublist(4),
         206,
@@ -115,7 +127,7 @@ void main() {
   });
 
   test('a 200 reply restarts when the server ignores Range', () async {
-    partFile().writeAsBytesSync(archive.sublist(0, 4));
+    seedPart(archive.sublist(0, 4));
     final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
       expect(req.headers['Range'], 'bytes=4-');
       return _response(
@@ -173,10 +185,14 @@ void main() {
     expect(partFile().readAsBytesSync(), corrupt);
   });
 
-  test('a short archive is rejected on size mismatch', () async {
+  test('a short body is rejected against the advertised total', () async {
     final List<int> shortArchive = archive.sublist(0, archive.length - 3);
     final _FakePackClient client = _FakePackClient(
-      (_) => _response(shortArchive, 200),
+      (_) => _response(
+        shortArchive,
+        200,
+        headers: <String, String>{'content-length': '${archive.length}'},
+      ),
     );
     makeBackend(client);
     final List<OfflinePackState> states = <OfflinePackState>[];
@@ -189,19 +205,20 @@ void main() {
     expect(partFile().readAsBytesSync(), shortArchive);
   });
 
-  test('delete removes both the archive and its partial file', () async {
+  test('delete removes the archive, the part and its validator', () async {
     final _FakePackClient client = _FakePackClient(
       (_) => _response(archive, 200),
     );
     makeBackend(client);
     finalFile().writeAsBytesSync(archive);
-    partFile().writeAsBytesSync(archive.sublist(0, 4));
+    seedPart(archive.sublist(0, 4));
 
     final OfflinePackState state = await backend.delete();
 
     expect(state.status, OfflinePackStatus.idle);
     expect(finalFile().existsSync(), isFalse);
     expect(partFile().existsSync(), isFalse);
+    expect(partMetaFile().existsSync(), isFalse);
   });
 
   test('refresh reports ready only for a valid final archive', () async {
@@ -223,10 +240,12 @@ void main() {
     expect(corrupt.bytesReceived, 0);
     expect(corrupt.errorMessage, isNull);
 
+    // The served archive is rebuilt on each deploy, so a local file with a
+    // different size is still a usable PMTiles archive.
     finalFile().writeAsBytesSync(archive.sublist(0, archive.length - 1));
-    final OfflinePackState shortFile = await backend.refresh();
-    expect(shortFile.status, OfflinePackStatus.idle);
-    expect(shortFile.errorMessage, isNull);
+    final OfflinePackState otherSize = await backend.refresh();
+    expect(otherSize.status, OfflinePackStatus.ready);
+    expect(otherSize.bytesReceived, archive.length - 1);
   });
 
   test(
@@ -282,7 +301,7 @@ void main() {
   });
 
   test('HTTP 416 restarts from zero and succeeds', () async {
-    partFile().writeAsBytesSync(archive.sublist(0, 4));
+    seedPart(archive.sublist(0, 4));
     final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
       if (req.headers['Range'] == 'bytes=4-') {
         return _response(<int>[], 416);
@@ -305,33 +324,31 @@ void main() {
     expect(partFile().existsSync(), isFalse);
   });
 
-  test(
-    'remote total mismatch surfaces guidance and deletes the part',
-    () async {
-      final _FakePackClient client = _FakePackClient(
-        (_) => _response(
-          archive,
-          200,
-          headers: <String, String>{'content-length': '${archive.length}'},
-        ),
-      );
-      makeBackend(client, expectedBytes: archive.length + 3);
-      final List<OfflinePackState> states = <OfflinePackState>[];
+  test('a new server archive size is downloaded and promoted', () async {
+    // deploy-static rebuilds the archive from the newest Protomaps
+    // build, so the served size can differ from the baked estimate.
+    final _FakePackClient client = _FakePackClient(
+      (_) => _response(
+        archive,
+        200,
+        headers: <String, String>{'content-length': '${archive.length}'},
+      ),
+    );
+    makeBackend(client, expectedBytes: archive.length + 3);
+    final List<OfflinePackState> states = <OfflinePackState>[];
 
-      await backend.start(states.add);
+    await backend.start(states.add);
 
-      expect(states.last.status, OfflinePackStatus.error);
-      expect(states.last.errorMessage, contains('desatualizado'));
-      expect(states.last.errorMessage, contains('${archive.length}'));
-      expect(states.last.errorMessage, contains('${archive.length + 3}'));
-      expect(partFile().existsSync(), isFalse);
-    },
-  );
+    expect(states.last.status, OfflinePackStatus.ready);
+    expect(states.last.totalBytes, archive.length);
+    expect(finalFile().readAsBytesSync(), archive);
+    expect(partFile().existsSync(), isFalse);
+  });
 
-  test('oversize part is deleted and download restarts', () async {
-    partFile().writeAsBytesSync(List<int>.filled(archive.length + 5, 0));
+  test('an oversized part recovers through HTTP 416', () async {
+    seedPart(List<int>.filled(archive.length + 5, 0));
     final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
-      expect(req.headers['Range'], isNull);
+      if (req.headers['Range'] != null) return _response(<int>[], 416);
       return _response(
         archive,
         200,
@@ -343,9 +360,44 @@ void main() {
 
     await backend.start(states.add);
 
+    expect(
+      client.requests.first.headers['Range'],
+      'bytes=${archive.length + 5}-',
+    );
+    expect(client.requests.last.headers['Range'], isNull);
     expect(states.last.status, OfflinePackStatus.ready);
+    expect(finalFile().readAsBytesSync(), archive);
     expect(partFile().existsSync(), isFalse);
   });
+
+  test(
+    'a part without a validator restarts from zero instead of mixing',
+    () async {
+      // The host rebuilds the archive between deploys; bytes from the old
+      // build must never be appended to the new one.
+      partFile().writeAsBytesSync(archive.sublist(0, 4));
+      final _FakePackClient client = _FakePackClient((http.BaseRequest req) {
+        expect(req.headers['Range'], isNull);
+        expect(req.headers['If-Range'], isNull);
+        return _response(
+          archive,
+          200,
+          headers: <String, String>{
+            'content-length': '${archive.length}',
+            'etag': '"v2"',
+          },
+        );
+      });
+      makeBackend(client);
+      final List<OfflinePackState> states = <OfflinePackState>[];
+
+      await backend.start(states.add);
+
+      expect(states.last.status, OfflinePackStatus.ready);
+      expect(finalFile().readAsBytesSync(), archive);
+      expect(partMetaFile().existsSync(), isFalse);
+    },
+  );
 
   test(
     'web backend and controller report unsupported without storage',

@@ -167,15 +167,104 @@ async function runPmtiles(
   }
 }
 
-/** Exact pmtiles extract command for the pinned build. Printed by
+/** Base URL of the Protomaps daily planet builds. Old dates are
+ * deleted after a few days, so a hard pin breaks every deploy. */
+export const PROTOMAPS_BUILD_BASE = "https://build.protomaps.com/";
+
+/** How many days back to look for a published build. */
+export const BUILD_LOOKBACK_DAYS = 30;
+
+/** Formats [date] as the YYYYMMDD name used by Protomaps builds (UTC). */
+export function buildDateName(date: Date): string {
+  return date.toISOString().slice(0, 10).replaceAll("-", "");
+}
+
+/** Candidate build dates from [today] backwards, newest first. Pure, so
+ * tests can pin the clock. */
+export function buildCandidates(today: Date, days: number): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < days; i++) {
+    const d = new Date(
+      Date.UTC(
+        today.getUTCFullYear(),
+        today.getUTCMonth(),
+        today.getUTCDate() - i,
+      ),
+    );
+    out.push(buildDateName(d));
+  }
+  return out;
+}
+
+/** True for a real calendar date in the YYYYMMDD build naming. */
+export function isBuildDate(value: string): boolean {
+  if (!/^\d{8}$/.test(value)) return false;
+  const date = new Date(
+    `${value.slice(0, 4)}-${value.slice(4, 6)}-${value.slice(6, 8)}T00:00:00Z`,
+  );
+  return !Number.isNaN(date.getTime()) && buildDateName(date) === value;
+}
+
+/** True when a HEAD probe of [date] answers 200/206. Missing builds are
+ * 403/404 on the Cloudflare bucket; anything else fails loudly. */
+async function buildExists(
+  date: string,
+  fetchImpl: typeof fetch,
+): Promise<boolean> {
+  const url = `${PROTOMAPS_BUILD_BASE}${date}.pmtiles`;
+  const res = await fetchImpl(url, { method: "HEAD" });
+  await res.body?.cancel();
+  if (res.status === 200 || res.status === 206) return true;
+  if (res.status === 403 || res.status === 404) return false;
+  throw new Error(
+    `Protomaps build probe failed for ${date}: HTTP ${res.status}`,
+  );
+}
+
+export interface ResolveBuildOptions {
+  /** Explicit YYYYMMDD pin from PROTOMAPS_BUILD, when set. */
+  pin?: string;
+  now?: Date;
+  lookbackDays?: number;
+  fetchImpl?: typeof fetch;
+}
+
+/** Resolves the Protomaps build to extract: an explicit pin wins, then the
+ * bbox pin when it is not "latest", then the newest published date. */
+export async function resolveBuildDate(
+  bbox: BboxFile,
+  opts: ResolveBuildOptions = {},
+): Promise<string> {
+  const pin = opts.pin?.trim() || bbox.protomaps_build.trim();
+  if (pin && pin !== "latest") {
+    if (!isBuildDate(pin)) {
+      throw new Error(
+        `invalid Protomaps build date "${pin}" (expected YYYYMMDD or "latest")`,
+      );
+    }
+    return pin;
+  }
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const days = opts.lookbackDays ?? BUILD_LOOKBACK_DAYS;
+  for (const date of buildCandidates(opts.now ?? new Date(), days)) {
+    if (await buildExists(date, fetchImpl)) return date;
+  }
+  throw new Error(
+    `no Protomaps build published in the last ${days} days; ` +
+      `check ${PROTOMAPS_BUILD_BASE} and set PROTOMAPS_BUILD to pin one`,
+  );
+}
+
+/** Exact pmtiles extract command for a resolved build. Printed by
  * map-extract and run when the pmtiles CLI is on PATH. */
 export function extractCommand(
   bbox: BboxFile,
   out: string,
+  build: string,
   maxzoom?: number,
 ): string[] {
   const e = bbox.extract_bbox;
-  const url = `https://build.protomaps.com/${bbox.protomaps_build}.pmtiles`;
+  const url = `${PROTOMAPS_BUILD_BASE}${build}.pmtiles`;
   const args = [
     "pmtiles",
     "extract",
@@ -201,8 +290,11 @@ async function main(): Promise<void> {
     const maxzoom = Deno.args[2] !== undefined
       ? Number(Deno.args[2])
       : undefined;
-    const args = extractCommand(bbox, out, maxzoom);
+    const pin = Deno.env.get("PROTOMAPS_BUILD") ?? undefined;
+    const build = await resolveBuildDate(bbox, { pin });
+    const args = extractCommand(bbox, out, build, maxzoom);
     const bin = pmtilesBin();
+    console.log(`protomaps build: ${build}`);
     console.log([bin, ...args.slice(1)].join(" "));
     const code = await runPmtiles(bin, args.slice(1), bbox.pmtiles_cli);
     if (code !== 0) Deno.exit(code);

@@ -66,7 +66,10 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     try {
       if (!file.existsSync()) return const OfflinePackState();
       final int length = file.lengthSync();
-      if (length <= 0 || length != expectedBytes || !_hasMagic(file)) {
+      // The served archive follows the newest upstream build, so its
+      // size changes between deploys; magic plus a non-empty file is the
+      // same check the renderer uses before mounting a local archive.
+      if (length <= 0 || !_hasMagic(file)) {
         return const OfflinePackState();
       }
       return OfflinePackState(
@@ -93,8 +96,13 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     final File finalFile = File(_filePath(dir));
     final File part = File('${finalFile.path}.part');
     final int offset = _resumableOffset(part);
-    final ({http.StreamedResponse response, int startAt, int total})? opened =
-        await _open(offset, emit, part: part);
+    final ({
+      http.StreamedResponse response,
+      int startAt,
+      int total,
+      bool totalKnown,
+    })?
+    opened = await _open(offset, emit, part: part);
     if (opened == null) return;
     await _pump(
       opened.response,
@@ -102,6 +110,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       finalFile,
       opened.startAt,
       opened.total,
+      opened.totalKnown,
       emit,
     );
   }
@@ -125,7 +134,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     final File finalFile = File(_filePath(dir));
     final File part = File('${finalFile.path}.part');
     try {
-      if (part.existsSync()) await part.delete();
+      _discardPart(part);
       if (finalFile.existsSync()) await finalFile.delete();
     } catch (e) {
       return _error(_message(e));
@@ -149,12 +158,57 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
   String _filePath(Directory dir) =>
       '${dir.path}${Platform.pathSeparator}$offlineArchiveFileName';
 
-  /// Leaves a usable `.part` for resume; drops oversized or corrupt data.
+  /// Removes a partial archive plus its validator sidecar.
+  void _discardPart(File part) {
+    try {
+      if (part.existsSync()) part.deleteSync();
+      final File meta = File('${part.path}.meta');
+      if (meta.existsSync()) meta.deleteSync();
+    } catch (_) {
+      // Best effort; a fresh write truncates the part anyway.
+    }
+  }
+
+  /// HTTP validator stored with the part, so a resume only appends to the
+  /// exact archive it started from. The host rebuilds the archive between
+  /// deploys, and mixing two builds would produce a corrupt file.
+  String? _readValidator(File part) {
+    try {
+      final File meta = File('${part.path}.meta');
+      if (!meta.existsSync()) return null;
+      final String value = meta.readAsStringSync().trim();
+      if (value.isEmpty || value.contains('\n') || value.contains('\r')) {
+        return null;
+      }
+      return value;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Stores a strong ETag or Last-Modified for the running download. Without
+  /// one the next attempt restarts from zero instead of risking a mix.
+  void _writeValidator(File part, String? validator) {
+    final File meta = File('${part.path}.meta');
+    try {
+      if (validator == null || validator.isEmpty) {
+        if (meta.existsSync()) meta.deleteSync();
+        return;
+      }
+      meta.writeAsStringSync(validator);
+    } catch (_) {
+      // A missing sidecar only disables resume on the next attempt.
+    }
+  }
+
+  /// Leaves a non-empty `.part` for resume. A stale or oversized part is
+  /// settled by the server: HTTP 416 restarts from zero, and the
+  /// Content-Range total is authoritative.
   int _resumableOffset(File part) {
     try {
       if (!part.existsSync()) return 0;
       final int size = part.lengthSync();
-      if (size > 0 && size < expectedBytes) return size;
+      if (size > 0) return size;
       part.deleteSync();
     } catch (_) {
       // A fresh write with FileMode.write truncates the file anyway.
@@ -162,14 +216,27 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     return 0;
   }
 
-  Future<({http.StreamedResponse response, int startAt, int total})?> _open(
+  Future<
+    ({http.StreamedResponse response, int startAt, int total, bool totalKnown})?
+  >
+  _open(
     int offset,
     void Function(OfflinePackState) emit, {
     File? part,
     bool retried416 = false,
   }) async {
     final http.Request request = http.Request('GET', Uri.parse(url));
-    if (offset > 0) request.headers['Range'] = 'bytes=$offset-';
+    if (offset > 0) {
+      final String? validator = part == null ? null : _readValidator(part);
+      if (validator == null) {
+        // Unknown archive behind this part: download from zero so bytes
+        // from two different builds never end up in one archive.
+        if (part != null) _discardPart(part);
+        return _open(0, emit, part: part);
+      }
+      request.headers['Range'] = 'bytes=$offset-';
+      request.headers['If-Range'] = validator;
+    }
     final http.StreamedResponse response;
     try {
       response = await _client.send(request);
@@ -185,13 +252,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     // size). Drop the partial file and retry once from the beginning.
     if (response.statusCode == 416) {
       await response.stream.drain<void>();
-      if (part != null) {
-        try {
-          if (part.existsSync()) await part.delete();
-        } catch (_) {
-          // Best-effort cleanup; a fresh write truncates anyway.
-        }
-      }
+      if (part != null) _discardPart(part);
       if (!retried416) {
         return _open(0, emit, part: part, retried416: true);
       }
@@ -205,28 +266,27 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     }
     // A 200 ignores our Range: discard the partial bytes and start over.
     final int startAt = response.statusCode == 206 ? offset : 0;
-    final int total = _totalOf(response, startAt);
-    // The remote file size must match the expected archive size. A mismatch
-    // means the host still serves an outdated file: drop the partial data and
-    // surface an actionable message instead of looping on 416.
-    if (total != expectedBytes) {
-      await response.stream.drain<void>();
-      if (part != null) {
-        try {
-          if (part.existsSync()) await part.delete();
-        } catch (_) {
-          // Best-effort cleanup.
-        }
+    if (part != null && startAt == 0) {
+      // Never leave stale bytes next to a fresh validator: a later resume
+      // could append an old build to the new one.
+      try {
+        if (part.existsSync()) part.deleteSync();
+      } catch (_) {
+        // The sink truncates the part anyway.
       }
-      emit(
-        _error(
-          'Arquivo do servidor desatualizado (host file outdated, mismatch): '
-          '$total/$expectedBytes bytes',
-        ),
-      );
-      return null;
+      _writeValidator(part, _validatorOf(response));
     }
-    return (response: response, startAt: startAt, total: total);
+    // The served archive is rebuilt from the newest upstream build on
+    // every static deploy, so its size is read from the response instead
+    // of a baked-in constant. A missing total falls back to the estimate.
+    final int? advertised = _totalOf(response, startAt);
+    final int total = advertised ?? expectedBytes;
+    return (
+      response: response,
+      startAt: startAt,
+      total: total,
+      totalKnown: advertised != null,
+    );
   }
 
   Future<void> _pump(
@@ -235,6 +295,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     File finalFile,
     int startAt,
     int total,
+    bool totalKnown,
     void Function(OfflinePackState) emit,
   ) async {
     final RandomAccessFile sink;
@@ -299,14 +360,20 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       emit(_error(_message(reason)));
       return;
     }
-    await _promote(part, finalFile, emit);
+    await _promote(
+      part,
+      finalFile,
+      emit,
+      expectedTotal: totalKnown ? total : null,
+    );
   }
 
   Future<void> _promote(
     File part,
     File finalFile,
-    void Function(OfflinePackState) emit,
-  ) async {
+    void Function(OfflinePackState) emit, {
+    int? expectedTotal,
+  }) async {
     final int size;
     try {
       size = part.lengthSync();
@@ -314,8 +381,10 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       emit(_error(_message(e)));
       return;
     }
-    if (size != expectedBytes) {
-      emit(_error('Archive size mismatch: $size/$expectedBytes bytes'));
+    // When the server advertised a total, the bytes on disk must match it
+    // exactly so a truncated transfer never reaches the renderer.
+    if (expectedTotal != null && size != expectedTotal) {
+      emit(_error('Archive size mismatch: $size/$expectedTotal bytes'));
       return;
     }
     if (!_hasMagic(part)) {
@@ -325,6 +394,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     try {
       if (finalFile.existsSync()) await finalFile.delete();
       await part.rename(finalFile.path);
+      _writeValidator(part, null);
     } catch (e) {
       emit(_error(_message(e)));
       return;
@@ -347,7 +417,9 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     }
   }
 
-  int _totalOf(http.StreamedResponse response, int offset) {
+  /// Total archive size from the response, or null when the server sends
+  /// neither Content-Range nor Content-Length.
+  int? _totalOf(http.StreamedResponse response, int offset) {
     final String? range = _header(response.headers, 'content-range');
     if (range != null) {
       final int? total = int.tryParse(range.split('/').last.trim());
@@ -358,7 +430,18 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       final int? parsed = int.tryParse(length);
       if (parsed != null && parsed > 0) return parsed + offset;
     }
-    return expectedBytes;
+    return null;
+  }
+
+  /// Strong validator for If-Range, or null when the host sends none.
+  String? _validatorOf(http.StreamedResponse response) {
+    final String? etag = _header(response.headers, 'etag');
+    if (etag != null && etag.isNotEmpty && !etag.startsWith('W/')) {
+      return etag;
+    }
+    final String? modified = _header(response.headers, 'last-modified');
+    if (modified != null && modified.isNotEmpty) return modified;
+    return null;
   }
 
   String? _header(Map<String, String> headers, String name) {

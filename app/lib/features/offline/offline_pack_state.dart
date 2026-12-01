@@ -80,8 +80,10 @@ class OfflinePackState {
       Object.hash(status, bytesReceived, totalBytes, errorMessage);
 }
 
-/// Last known size of the remote archive, used when headers are missing and
-/// when validating a completed download. The URL resolves to this file.
+/// Fallback estimate of the remote archive size, used only when the server
+/// omits Content-Length/Content-Range and for progress display. The deploy
+/// rebuilds the archive from the newest Protomaps build, so this is not a
+/// validation gate; the downloader trusts the served total.
 const int offlineArchiveExpectedBytes = 43618805;
 
 /// Path-only directory seam. Native code turns it into a `dart:io Directory`;
