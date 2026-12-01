@@ -9,6 +9,7 @@ import 'package:pontual/ui/design/theme/theme.dart';
 import 'package:pontual/ui/design/tokens/colors.dart';
 import 'package:pontual/ui/models/certainty.dart';
 import 'package:pontual/ui/models/vehicle_vm.dart';
+import 'package:pontual/ui/strings/ui_strings.dart';
 
 /// Light token theme, the same harness used by the design system tests.
 Widget harness(Widget child) {
@@ -19,7 +20,7 @@ Widget harness(Widget child) {
 }
 
 /// Vehicle with [certainty] and fixed values, so no clock is needed.
-VehicleVM vehicleWith(Certainty certainty) {
+VehicleVM vehicleWith(Certainty certainty, {int? trust}) {
   return VehicleVM(
     key: 7,
     lineKey: '60-litoraneo-aviacao',
@@ -29,6 +30,7 @@ VehicleVM vehicleWith(Certainty certainty) {
     ageSeconds: 8,
     certainty: certainty,
     ordinal: 2,
+    trust: trust,
   );
 }
 
@@ -148,6 +150,40 @@ void main() {
     final LiveDot dot = tester.widget<LiveDot>(find.byType(LiveDot));
     expect(dot.certainty, Certainty.predicted);
     expect(find.text(personalEta), findsOneWidget);
+  });
+
+  testWidgets('trust cue text is visible for each level', (
+    WidgetTester tester,
+  ) async {
+    for (final int level in <int>[0, 1, 2]) {
+      await tester.pumpWidget(
+        harness(
+          VehicleRow(
+            vehicle: vehicleWith(Certainty.live, trust: level),
+            onTap: _noop,
+          ),
+        ),
+      );
+      final String cue = UiStrings.vehicleTrust(level);
+      expect(find.textContaining(cue), findsOneWidget);
+    }
+  });
+
+  testWidgets('trust cue is present in semantics', (WidgetTester tester) async {
+    final SemanticsHandle handle = tester.ensureSemantics();
+    await tester.pumpWidget(
+      harness(
+        VehicleRow(
+          vehicle: vehicleWith(Certainty.live, trust: 2),
+          onTap: _noop,
+        ),
+      ),
+    );
+    expect(
+      find.bySemanticsLabel(RegExp(RegExp.escape(UiStrings.vehicleTrust(2)))),
+      findsOneWidget,
+    );
+    handle.dispose();
   });
 }
 

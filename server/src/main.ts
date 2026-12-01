@@ -4,7 +4,6 @@ import { loadConfig } from "./config/config.ts";
 import { defaultRuntimeConfig, loadRuntimeConfig } from "./config/runtime.ts";
 import { loadLinesFromDir, registryResolver } from "./data/lines.ts";
 import { openDb } from "./db/client.ts";
-import { reportRows } from "./domain/reports.ts";
 import { defaultEngineConfig } from "./domain/types.ts";
 import { buildApp } from "./http/app.ts";
 import { startJobs } from "./jobs/jobs.ts";
@@ -15,8 +14,7 @@ import { setLogLevel } from "./observability/log.ts";
 import { snapshot } from "./observability/metrics.ts";
 import { pruneLimiters } from "./security/rateLimit.ts";
 import { createStore } from "./state/store.ts";
-import { snapshotRows } from "./state/snapshots.ts";
-import { Hub } from "./ws/hub.ts";
+import { broadcastLine, Hub } from "./ws/hub.ts";
 
 function readEnv(): Record<string, string | undefined> {
   const names = [
@@ -114,33 +112,6 @@ if (config.testEasyPublish) {
   );
 }
 
-function broadcastLine(lineId: number): void {
-  const nowMs = Date.now();
-  let payload: string;
-  try {
-    payload = JSON.stringify({
-      l: lineId,
-      t: Math.floor(nowMs / 1000),
-      v: snapshotRows(
-        store,
-        lineId,
-        nowMs,
-        engine.publishTtlS,
-        engine.memberAliveS,
-      ),
-      r: runtime.reports.enabled ? reportRows(store, lineId, nowMs) : [],
-    });
-  } catch {
-    // Engine output is practically always valid JSON; if it ever is
-    // not, skip this line instead of aborting the whole tick fan-out.
-    console.log(
-      JSON.stringify({ level: "error", msg: "bad snapshot", lineId }),
-    );
-    return;
-  }
-  hub.broadcast(lineId, payload);
-}
-
 const app = buildApp({
   sql,
   store,
@@ -151,7 +122,15 @@ const app = buildApp({
   followerJitterS: 0,
   trustCloudflare: config.trustCloudflare,
   allowedOrigins: config.allowedOrigins,
-  onLineChanged: broadcastLine,
+  onLineChanged: (lineId: number) =>
+    broadcastLine(
+      store,
+      hub,
+      lineId,
+      Date.now(),
+      engine,
+      runtime.reports.enabled,
+    ),
   reportsEnabled: () => runtime.reports.enabled,
   engine,
   runtime: () => Promise.resolve(runtime),
@@ -203,7 +182,16 @@ const jobs = startJobs({
   },
   dbHealthMs: 10 * 1000,
   onTick: (changedLines) => {
-    for (const lineId of changedLines) broadcastLine(lineId);
+    for (const lineId of changedLines) {
+      broadcastLine(
+        store,
+        hub,
+        lineId,
+        Date.now(),
+        engine,
+        runtime.reports.enabled,
+      );
+    }
   },
   onConfig: (cfg) => {
     runtime = cfg;

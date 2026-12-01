@@ -280,25 +280,22 @@ final placesProvider = FutureProvider<List<Place>>((Ref ref) async {
 });
 
 /// Learned route polyline for a line id. Null when unavailable.
-final learnedRouteProvider = FutureProvider.autoDispose.family<String?, int>((
-  Ref ref,
-  int lineId,
-) async {
-  try {
-    final LearningRepository repo = ref.watch(learningRepositoryProvider);
-    final Result<LearnedRoute?> res = await repo.fetchLearnedRoute(lineId);
-    if (res is Ok<LearnedRoute?>) {
-      final LearnedRoute? r = res.value;
-      if (r != null && !r.fallback && r.polyline != null) {
-        return r.polyline;
+final learnedRouteProvider = FutureProvider.autoDispose
+    .family<LearnedRoute?, int>((Ref ref, int lineId) async {
+      try {
+        final LearningRepository repo = ref.watch(learningRepositoryProvider);
+        final Result<LearnedRoute?> res = await repo.fetchLearnedRoute(lineId);
+        if (res is Ok<LearnedRoute?>) {
+          return res.value;
+        }
+        return null;
+      } catch (_) {
+        return null;
       }
-    }
-    return null;
-  } catch (_) {
-    return null;
-  }
-});
+    });
 
+/// Convenience: primary learned polyline only, for callers that expect a
+/// single string. Null when unavailable or fallback.
 /// Learned stops for a line id. Null when unavailable.
 final learnedStopsProvider = FutureProvider.autoDispose
     .family<LearnedStopsResult?, int>((Ref ref, int lineId) async {
@@ -364,26 +361,48 @@ final routeProvider = FutureProvider.autoDispose
 /// learned polyline when published, else the static route. Decoded once
 /// per input change so the 5 s vehicle tick does not re-decode a
 /// hundreds-point polyline on the UI thread.
+/// Decodes both directions of the route for a line. Returns a record with
+/// the go and return point lists. Falls back to the static route for the
+/// go direction when no learned route is available.
 final decodedRouteProvider = Provider.autoDispose
-    .family<List<latlong2.LatLng>, ({int lineId, String code})>((
-      Ref ref,
-      ({int lineId, String code}) args,
-    ) {
-      final String? learnedPoly = ref
+    .family<
+      ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}),
+      ({int lineId, String code})
+    >((Ref ref, ({int lineId, String code}) args) {
+      final LearnedRoute? learned = ref
           .watch(learnedRouteProvider(args.lineId))
           .value;
-      if (learnedPoly != null) {
-        try {
-          return geo
-              .decodePolyline(learnedPoly)
-              .map((geo.LatLng p) => latlong2.LatLng(p.lat, p.lng))
-              .toList(growable: false);
-        } catch (_) {
-          // Fall through to the static route.
+      List<latlong2.LatLng> decode(String poly) {
+        return geo
+            .decodePolyline(poly)
+            .map((geo.LatLng p) => latlong2.LatLng(p.lat, p.lng))
+            .toList(growable: false);
+      }
+
+      List<latlong2.LatLng> go = const <latlong2.LatLng>[];
+      List<latlong2.LatLng> back = const <latlong2.LatLng>[];
+      if (learned != null && !learned.fallback) {
+        if (learned.polyline != null) {
+          try {
+            go = decode(learned.polyline!);
+          } catch (_) {
+            go = const <latlong2.LatLng>[];
+          }
+        }
+        if (learned.returnPolyline != null) {
+          try {
+            back = decode(learned.returnPolyline!);
+          } catch (_) {
+            back = const <latlong2.LatLng>[];
+          }
         }
       }
-      return ref.watch(routeProvider(args.code)).value ??
-          const <latlong2.LatLng>[];
+      if (go.isEmpty) {
+        go =
+            ref.watch(routeProvider(args.code)).value ??
+            const <latlong2.LatLng>[];
+      }
+      return (go: go, back: back);
     });
 
 /// Lines name from an already-decoded manifest. Parses once per load.

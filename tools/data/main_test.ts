@@ -1,12 +1,50 @@
 // Data tool tests: schema-driven structure plus semantic rules.
-import { assert, assertEquals, assertThrows } from "@std/assert";
+import { assert, assertEquals, assertRejects, assertThrows } from "@std/assert";
 import {
   buildBundle,
+  BundleFs,
   checkSemantics,
   checkStopsSemantics,
   checkStructure,
   readLineFiles,
 } from "./main.ts";
+
+/** In-memory build filesystem: no write or env permission needed in tests. */
+function memoryFs(
+  routes: Record<string, string> = {},
+): BundleFs & { written: Map<string, string> } {
+  const written = new Map<string, string>();
+  return {
+    written,
+    mkdir: () => Promise.resolve(),
+    writeTextFile: (path, data) => {
+      written.set(String(path), data);
+      return Promise.resolve();
+    },
+    readDir: (path) => {
+      const dir = String(path).replace(/\/$/, "");
+      return (async function* () {
+        for (const name of Object.keys(routes)) {
+          yield {
+            name,
+            path: `${dir}/${name}`,
+            isFile: true,
+            isDirectory: false,
+            isSymlink: false,
+          };
+        }
+      })();
+    },
+    readTextFile: (path) =>
+      Promise.resolve(routes[String(path).split("/").pop() ?? ""] ?? ""),
+  };
+}
+
+function writtenText(fs: { written: Map<string, string> }, suffix: string) {
+  const entry = [...fs.written].find(([path]) => path.endsWith(suffix));
+  if (!entry) throw new Error(`no written file ending with ${suffix}`);
+  return entry[1];
+}
 
 const SCHEMA = {
   required: ["schema", "id", "code"],
@@ -117,12 +155,66 @@ Deno.test("stops semantics: unique sorted ids inside the area", () => {
 Deno.test("bundle writes headers with revalidation rules", async () => {
   const files = await readLineFiles();
   checkSemantics(files);
-  await buildBundle(files);
-  const headers = await Deno.readTextFile(
-    new URL("../../build/_headers", import.meta.url),
-  );
+  const fs = memoryFs();
+  await buildBundle(files, [], undefined, fs, "https://api.localhost");
+  const headers = writtenText(fs, "_headers");
   assert(headers.includes("/data/manifest.json"));
   assert(headers.includes("/data/config.json"));
   assert(headers.includes("no-cache"));
   assert(headers.includes("Content-Security-Policy"));
+});
+
+Deno.test("bundle writes return slot alongside go", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const fs = memoryFs({
+    [`${code}.geojson`]: JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+    }),
+    [`${code}-return.geojson`]: JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.84, -18.71], [-39.85, -18.72]],
+    }),
+  });
+  const manifest = await buildBundle(
+    files,
+    [],
+    new URL("memory:///routes/"),
+    fs,
+    "https://api.localhost",
+  ) as { routes: Record<string, string> };
+  const goPath = manifest.routes[code];
+  const retPath = manifest.routes[`${code}-return`];
+  assert(goPath);
+  assert(retPath);
+  assert(goPath !== retPath);
+  const goFile = JSON.parse(writtenText(fs, goPath));
+  const retFile = JSON.parse(writtenText(fs, retPath));
+  assert(goFile.polyline !== retFile.polyline);
+});
+
+Deno.test("bundle rejects return slot without go counterpart", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const fs = memoryFs({
+    [`${code}-return.geojson`]: JSON.stringify({
+      type: "LineString",
+      coordinates: [[-39.84, -18.71], [-39.85, -18.72]],
+    }),
+  });
+  await assertRejects(
+    () =>
+      buildBundle(
+        files,
+        [],
+        new URL("memory:///routes/"),
+        fs,
+        "https://api.localhost",
+      ),
+    Error,
+    "no go counterpart",
+  );
 });

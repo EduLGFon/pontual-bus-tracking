@@ -8,9 +8,6 @@ import 'package:pontual/ui/models/arrival_vm.dart';
 import 'package:pontual/ui/models/certainty.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
 
-/// Height of one hour row of the timetable rail, in dp.
-const double railRowDp = 56;
-
 /// Day types shown by the selector, in order.
 const List<DayType> dayTypes = <DayType>[
   DayType.weekday,

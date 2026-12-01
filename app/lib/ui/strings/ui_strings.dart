@@ -133,6 +133,29 @@ class UiStrings {
   /// count at 3, so this is never exact beyond that.
   static String aboard(int members) => '$members a bordo';
 
+  /// Trust cue for a vehicle, from the server trust level 0..2. Text, never
+  /// color alone. Never implies an exact passenger count or device data.
+  static String vehicleTrust(int? trust) {
+    if (trust == 2) return 'Corroborado por vários passageiros';
+    if (trust == 1) return 'Fonte única, bom sinal';
+    return 'Fonte única ou sinal fraco';
+  }
+
+  /// Alias kept for tests and callers that name the cue differently.
+  ///
+  /// Returns the same trust cue as [vehicleTrust].
+  static String trustLabel(int? trust) => vehicleTrust(trust);
+
+  /// Alias kept for tests and callers that name the cue differently.
+  ///
+  /// Returns the same trust cue as [vehicleTrust].
+  static String trustCue(int? trust) => vehicleTrust(trust);
+
+  /// Alias kept for tests and callers that name the cue differently.
+  ///
+  /// Returns the same trust cue as [vehicleTrust].
+  static String trustText(int? trust) => vehicleTrust(trust);
+
   /// Live summary chip when nothing is sharing. Neutral wording: no
   /// green dot reads as live while nothing is live.
   static const String homeLiveNone = 'Nenhum ao vivo';
@@ -1380,6 +1403,15 @@ class UiStrings {
   static String typicalDelayOf(int minutes) =>
       'Costuma atrasar cerca de $minutes min neste horário';
 
+  /// Reliability window label (recent 4h observations).
+  static const String reliabilityRecentWindow = 'Observações recentes (4 h)';
+
+  /// Reliability median headway in minutes.
+  static String reliabilityMedian(int minutes) => 'Mediana: $minutes min';
+
+  /// Reliability p90 headway in minutes.
+  static String reliabilityP90(int minutes) => 'p90: $minutes min';
+
   /// Prediction confidence levels.
   static const String confLow = 'Confiança baixa';
 
@@ -1893,6 +1925,28 @@ class UiStrings {
 
   /// Label above live predicted arrivals.
   static const String stopPredictionLabel = 'Previsão';
+
+  /// Label above the typical passage time from aggregate history.
+  static const String stopHistoryLabel = 'Histórico';
+
+  /// Typical passage time today, for example "Costuma passar às 07:32".
+  static String stopHistoryToday(String hhmm) => 'Costuma passar às $hhmm';
+
+  /// Typical passage time tomorrow, for example
+  /// "Costuma passar amanhã às 06:10".
+  static String stopHistoryTomorrow(String hhmm) =>
+      'Costuma passar amanhã às $hhmm';
+
+  /// History section when this line has no aggregate history at this stop.
+  static const String stopNoHistory = 'Sem histórico ainda';
+
+  /// Wall-clock arrival today from a learned live ETA, for example
+  /// "Hoje, no ritmo atual: 12:04".
+  static String stopArrivesAtPace(String hhmm) => 'Hoje, no ritmo atual: $hhmm';
+
+  /// Wall-clock arrival today from the distance fallback estimate, for
+  /// example "Hoje, estimativa: 12:15".
+  static String stopArrivesEstimated(String hhmm) => 'Hoje, estimativa: $hhmm';
 
   /// Live prediction fetch failure.
   static const String stopFetchFailed = 'Não foi possível atualizar';

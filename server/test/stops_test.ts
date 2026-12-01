@@ -54,11 +54,21 @@ type FakeRoute = {
   computedAt: string;
 };
 
+type FakePassageBin = { minute: number; samples: number };
+
+type FakePassageSource =
+  | Map<string, FakePassageBin[]>
+  | ((
+    stopId: string,
+    dows: readonly number[],
+  ) => Map<number, FakePassageBin[]>);
+
 type FakeOptions = {
   enabled?: boolean;
   groups?: FakeGroup[];
   routes?: Map<number, FakeRoute>;
   stopsByLineDir?: Map<string, FakeStop[]>;
+  passages?: FakePassageSource;
 };
 
 const STRONG: FakeStop = {
@@ -97,6 +107,19 @@ function makeFakeLearning(opts: FakeOptions = {}) {
   const groups = opts.groups ?? defaultGroups();
   const routes = opts.routes ?? new Map<number, FakeRoute>();
   const stopsByLineDir = opts.stopsByLineDir ?? defaultStopsByLineDir();
+  const passages = opts.passages ?? new Map<string, FakePassageBin[]>();
+  const passageFor = typeof passages === "function"
+    ? passages
+    : (stopId: string, dows: readonly number[]) => {
+      const out = new Map<number, FakePassageBin[]>();
+      for (const dow of dows) {
+        out.set(
+          dow,
+          passages.get(`${stopId}:${dow}`) ?? [],
+        );
+      }
+      return out;
+    };
   let calls = 0;
   const learning = {
     isEnabled: () => enabled,
@@ -108,6 +131,8 @@ function makeFakeLearning(opts: FakeOptions = {}) {
       Promise.resolve(routes.get(lineId) ?? null),
     learnedStopsForLine: (lineId: number, dir: number) =>
       Promise.resolve(stopsByLineDir.get(`${lineId}:${dir}`) ?? []),
+    passageBins: (stopId: string, dows: readonly number[]) =>
+      Promise.resolve(passageFor(stopId, dows)),
     segmentStats: () => Promise.resolve(null),
     dwellStats: () => Promise.resolve(null),
     configSnapshot: () => defaultLearningConfig(),
@@ -402,6 +427,7 @@ Deno.test("/v1/stops/:id/arrivals returns 200 with expected item", async () => {
     "id",
     "now",
     "items",
+    "hist",
     "line",
     "code",
     "vehicle",
@@ -409,6 +435,65 @@ Deno.test("/v1/stops/:id/arrivals returns 200 with expected item", async () => {
     "conf",
     "n",
     "m",
+  ]);
+});
+
+Deno.test("/v1/stops/:id/arrivals uses tomorrow's histogram for day 1", async () => {
+  // Both weekdays arrive in one batched read. Today only has a minute that
+  // already passed, so the response must take tomorrow's first cluster and
+  // its confidence, never today's leftover minute.
+  const calls: Array<{ stopId: string; dows: readonly number[] }> = [];
+  const fake = makeFakeLearning({
+    passages: (stopId, dows) => {
+      calls.push({ stopId, dows });
+      return new Map([
+        [dows[0], [{ minute: 0, samples: 3 }]],
+        [dows[1], [{ minute: 300, samples: 5 }]],
+      ]);
+    },
+  });
+  const hono = buildTestApp({ learning: fake.learning });
+  const res = await hono.request("/v1/stops/stop-strong/arrivals");
+  assertEquals(res.status, 200);
+  const body = await res.json() as {
+    now: number;
+    items: unknown[];
+    hist: Array<{
+      line: number;
+      code: string;
+      dir: number;
+      min: number;
+      day: 0 | 1;
+      n: number;
+      conf: "high" | "medium" | "low";
+    }>;
+  };
+  assertEquals(body.items, []);
+  assertEquals(body.hist, [{
+    line: 66,
+    code: "66-centro-ifes-ufes",
+    dir: 0,
+    min: 300,
+    day: 1,
+    n: 5,
+    conf: "high",
+  }]);
+  assertEquals(calls.length, 1);
+  assertEquals(calls[0].stopId, "stop-strong");
+  assertEquals(calls[0].dows.length, 2);
+  assertEquals((calls[0].dows[1] - calls[0].dows[0] + 7) % 7, 1);
+  assertKeys(body, [
+    "id",
+    "now",
+    "items",
+    "hist",
+    "line",
+    "code",
+    "dir",
+    "min",
+    "day",
+    "n",
+    "conf",
   ]);
 });
 

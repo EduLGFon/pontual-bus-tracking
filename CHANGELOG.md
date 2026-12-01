@@ -2,6 +2,27 @@
 
 Format: Keep a Changelog. Current app version: `0.3.1`.
 
+## [Unreleased] - 0.3.2
+
+- ETA: confidence is now sample-aware and sparse historical times shrink, so low-sample predictions no longer read as high confidence. Server-only. See D130.
+- Live map: vehicles with opposite heading are no longer attached to the wrong direction on shared stops. Server-only. See D131.
+- Server: bounded p50/p95 latency histograms replace unbounded samples. See D132.
+- Live map: vehicle trust and headway p90 are exposed in public reads and surfaced in the app as reliability and ETA alerts. See D133, D139.
+- Data: timetable freshness check on verified_at with configurable age threshold; warns by default, --strict-freshness fails on stale or missing dates. See D134.
+- Tools: adb batterystats battery measurement harness with corrected UID attribution and exact package boundary. Measurement tool only; no measured numbers committed. See D135.
+- Spike: self-hosted PMTiles map validation and budget check. Spike only, not a shipped renderer; current OSM/Protomaps path unchanged. See D136.
+- Diagnostics: hardened server writes and purge logging plus app local persistence and upload error paths; persisted clears now drop pending records. No new personal data. See D137, D140.
+- Reports: reporter counts and corroboration now shown on reports. See D138.
+- Verification: server full suite 191 passed, 0 failed (PostgreSQL 18.6, migrations 0001-0006); Flutter VM full suite 714 passed, 1 skipped, 0 failed (Flutter 3.50.0); targeted Chrome tests for diagnostics/report/vehicle/trust/alerts 56 passed; full Chrome suite is not green: 49 failures, including 5 `map_reliability` camera failures that reproduce on base 7434f20; the remaining failures are outside the changed surfaces and were not individually bisected. No deploy, push or production change.
+- Stops: stop sheet now shows a weekday-specific historical passage list (`Historico`: `Costuma passar as HH:MM` / `Costuma passar amanha as HH:MM`) and today clocks (`Hoje, no ritmo atual: HH:MM` for learned, `Hoje, estimativa: HH:MM` for fallback) via the additive `hist` field of `GET /v1/stops/{id}/arrivals`. See D143.
+- Timetable: `TimeRail` is now a non-scrolling `Column` of naturally sized rows; minute chips size to content; next-hour auto-reveal once per day/origin via `GlobalKey` + `Scrollable.ensureVisible(alignment: 0.33, 200 ms easeOutCubic)`, with a reduced-motion jump; works in the tab list and the line-sheet parent list. See D144.
+- Map stops: stop dots grow to 14 dp with a 22 dp ring; map-level nearest-stop tap within 24 dp at zoom 15+, so 50 m neighbours open their own sheet; the green personal stop resolves to the merged `GlobalStop` and opens the same sheet. See D145.
+- Docs: synced ARCHITECTURE.md 6.5, README.md, docs/data-learning.md, docs/ui/UI_SPEC.md, docs/ui/stops.md and CHANGELOG.md with D143-D145. See D146.
+- Mapa: modo 3D opcional na tela da linha, com o mapa 2D atual como padrão. Inclina a 45 graus no zoom de rua, rótulos e pontos de referência mais ricos, dados e fontes hospedados no próprio servidor. Sem contas ou anúncios. Veja D147-D153.
+- Mapa 3D: rótulos passam a usar o arquivo local de glifos no desenvolvimento, o enquadramento respeita a margem da folha e o worker web passa a vir do próprio app. Veja D156.
+- Mapa offline opcional no Android: download da cidade 3D (43.588.635 bytes) com progresso e retomada por intervalos HTTP, exclusão e opção de tentar novamente em caso de falha; sem o arquivo, os mapas 2D e 3D continuam online. Na web a opção não aparece e o mapa segue lendo por intervalos. Veja D154.
+- Mapa 3D: camada opcional de edifícios da Microsoft (161.592 footprints, 22.772.988 bytes, licença CDLA-Permissive-2.0) com altura padrão de 5 m quando o OSM não informa a altura. O crédito aparece no mapa 3D enquanto a camada está ativa. O envio estático do arquivo é pré-requisito; sem ele, o mapa base e a extrusão do OSM continuam funcionando. O pacote offline da cidade (43.588.635 bytes) segue disponível somente no Android. Veja D157 e D154.
+
 ## [Unreleased] - 0.3.1
 
 - Stops: global shared learned stops on every line map, merged across lines and directions within 50 m (`GET /v1/stops`). Stop dots stay 10 dp and become tappable only at map max zoom 17 (`mapMaxZoom`); below that zoom they stay visible but non-tappable because 48 dp hit boxes overlap. The sheet lists each serving line with fixed terminal departures and live predicted arrivals (`GET /v1/stops/{id}/arrivals`), hiding `passed` and the 0-second fallback. No new personal data or coordinates sent. See D124, docs/ui/stops.md.

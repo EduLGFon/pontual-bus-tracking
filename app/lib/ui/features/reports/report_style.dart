@@ -7,6 +7,10 @@ import 'package:pontual/ui/design/theme/context.dart';
 import 'package:pontual/ui/models/report_vm.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
 
+/// Non-colour cue for rows backed by more than one reporter. Kept local to
+/// the report feature; the shared copy deck has no corroboration label.
+const String reportCorroborationLabel = 'Corroborado';
+
 /// Short label of a report kind.
 String reportLabel(ReportKind kind) {
   return switch (kind) {
@@ -75,7 +79,19 @@ String reportCountLabel(ReportVM report) {
       : UiStrings.reportPeopleReported(report.count);
 }
 
-/// Compact chip label.
+/// True when more than one distinct device reported the same target.
+bool reportIsCorroborated(ReportVM report) => report.count >= 2;
+
+/// Compact reporter count for any chip. Kept local because the shared copy
+/// deck only has the longer incident sentence. The 5+ cap stays honest.
+String reportChipCountLabel(int count) {
+  if (count <= 0) return '';
+  if (count == 1) return '1 relato';
+  return count >= 5 ? '5+ relatos' : '$count relatos';
+}
+
+/// Compact chip label. Every kind carries its reporter count; the waiting
+/// family keeps its privacy-preserving "someone" wording for one reporter.
 String reportChipLabel(ReportVM report) {
   final String age = reportAgeLabel(report.updatedAgeS);
   if (report.isPresence) {
@@ -84,7 +100,11 @@ String reportChipLabel(ReportVM report) {
         : UiStrings.reportChipWaiting(report.count);
     return UiStrings.reportChipIncident(count, age);
   }
-  return UiStrings.reportChipIncident(reportLabel(report.kind), age);
+  final String count = reportChipCountLabel(report.count);
+  final String label = count.isEmpty
+      ? reportLabel(report.kind)
+      : '${reportLabel(report.kind)} · $count';
+  return UiStrings.reportChipIncident(label, age);
 }
 
 /// Human distance to the report area. Rounded to 50 m because the cell is
@@ -102,12 +122,16 @@ String? reportAreaLine(ReportVM report) {
   return UiStrings.reportAreaNear(roundedReportDistanceM(distance));
 }
 
-/// Screen-reader sentence for a report chip or row.
+/// Screen-reader sentence for a report chip or row. Corroboration is spoken
+/// as well as drawn so 2+ reporters never rely on colour alone.
 String reportSemanticLabel(ReportVM report) {
   final String age = reportAgeLabel(report.updatedAgeS);
   final String count = reportCountLabel(report);
   final String? area = reportAreaLine(report);
-  return '${reportLabel(report.kind)}, $age. $count.'
+  final String corroboration = reportIsCorroborated(report)
+      ? ' $reportCorroborationLabel'
+      : '';
+  return '${reportLabel(report.kind)}, $age. $count.$corroboration'
       '${area == null ? '' : ' $area.'} ${UiStrings.reportDisclaimer}';
 }
 

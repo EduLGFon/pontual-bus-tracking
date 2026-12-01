@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
-          flutter-version: 3.50.0
+          flutter-version: 3.50.1
           channel: stable
           cache: true
       - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2
@@ -134,6 +134,46 @@ jobs:
           deno task map-bbox
           deno task map-extract ../build/sao_mateus.pmtiles
           deno task map-verify ../build/sao_mateus.pmtiles
+          python3 -m venv /tmp/pmvenv
+          /tmp/pmvenv/bin/pip install --quiet pmtiles==3.8.1
+          /tmp/pmvenv/bin/python map/pmtiles_none.py ../build/sao_mateus.pmtiles /tmp/sao_mateus-none.pmtiles
+          mv /tmp/sao_mateus-none.pmtiles ../build/sao_mateus.pmtiles
+          pmtiles verify ../build/sao_mateus.pmtiles
+          pmtiles show ../build/sao_mateus.pmtiles | grep -q 'internal compression: none'
+          EXPECTED=$(grep -oE 'offlineArchiveExpectedBytes = [0-9]+' ../app/lib/features/offline/offline_pack_state.dart | grep -oE '[0-9]+')
+          test "$(stat -c%s ../build/sao_mateus.pmtiles)" -eq "$EXPECTED"
+      - name: Build buildings overlay
+        working-directory: tools
+        run: |
+          # Microsoft GlobalMLBuildingFootprints 2026-11-12, CDLA-Permissive-2.0.
+          # Generated at deploy time; never committed.
+          sudo apt-get update
+          sudo apt-get install -y build-essential libsqlite3-dev zlib1g-dev
+          git clone --depth 1 --branch 2.79.0 https://github.com/felt/tippecanoe /tmp/tippecanoe-src
+          make -j"$(nproc)" -C /tmp/tippecanoe-src
+          export TIPPECANOE_BIN=/tmp/tippecanoe-src/tippecanoe
+          export PATH="/tmp:$PATH"
+          export PMTILES_BIN=/tmp/pmtiles
+          TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/buildings/build.ts --cache-dir /tmp/buildings-cache --output ../build/buildings.pmtiles --geojson /tmp/buildings.geojson
+          test "$(stat -c%s ../build/buildings.pmtiles)" -le 12582912
+          pmtiles verify ../build/buildings.pmtiles
+          /tmp/pmvenv/bin/python map/pmtiles_none.py ../build/buildings.pmtiles /tmp/buildings-none.pmtiles
+          mv /tmp/buildings-none.pmtiles ../build/buildings.pmtiles
+          pmtiles verify ../build/buildings.pmtiles
+          pmtiles show ../build/buildings.pmtiles | grep -q 'internal compression: none'
+      - name: Build bridges overlay
+        working-directory: tools
+        run: |
+          # OSM bridge decks (ODbL). Generated at deploy time; never committed.
+          export TIPPECANOE_BIN=/tmp/tippecanoe-src/tippecanoe
+          export PATH="/tmp:$PATH"
+          export PMTILES_BIN=/tmp/pmtiles
+          TMPDIR=/tmp deno run --allow-net --allow-read --allow-write --allow-run --allow-env map/bridges/build.ts --output ../build/bridges.pmtiles
+          pmtiles verify ../build/bridges.pmtiles
+          /tmp/pmvenv/bin/python map/pmtiles_none.py ../build/bridges.pmtiles /tmp/bridges-none.pmtiles
+          mv /tmp/bridges-none.pmtiles ../build/bridges.pmtiles
+          pmtiles verify ../build/bridges.pmtiles
+          pmtiles show ../build/bridges.pmtiles | grep -q 'internal compression: none'
       - name: Assemble Pages directory
         run: |
           rm -rf pages && mkdir -p pages/data pages/maps
@@ -143,6 +183,10 @@ jobs:
             cp build/stops.*.json pages/data/
           fi
           cp build/sao_mateus.pmtiles pages/maps/
+          # Microsoft GlobalMLBuildingFootprints 2026-11-12, CDLA-Permissive-2.0; generated, never committed.
+          cp build/buildings.pmtiles pages/maps/
+          # OSM bridge decks (ODbL); generated, never committed.
+          cp build/bridges.pmtiles pages/maps/
           cp pages/index.html pages/404.html
           touch pages/.nojekyll
           ls pages/data pages/maps

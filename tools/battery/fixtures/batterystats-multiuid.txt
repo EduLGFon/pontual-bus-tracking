@@ -1,0 +1,86 @@
+Battery History (0% used, 2048 used of 256KB, 18 strings using 1456):
+                    0 (14) RESET:TIME: 2026-11-27-10-00-00
+                    +1s067ms (2) 100 status=charging charge=4000 +wifi +wifi_running +wake_lock=u0a200:"*location*:com.spotnik.pontual.LocationService" brightness=dark phone_signal_strength=great
+                    +1h30m0s000ms (2) 096 status=discharging charge=3840 -wifi -wifi_running -wake_lock=u0a200:"*location*:com.spotnik.pontual.LocationService" brightness=dark
+
+Statistics since last charge:
+  System starts: 0, currently on battery: false
+  Estimated power use (mAh):
+    Capacity: 4000, Computed drain: 160.0, actual drain: 152.0-168.0
+    Screen: 12.4
+    Idle: 8.1
+    Uid u0a100: 90.0 ( cpu=40.0 wifi=30.0 sensor=10.0 gps=10.0 )
+    Uid u0a200: 45.6 ( cpu=18.2 wifi=12.4 sensor=9.1 gps=5.9 )
+    Uid 1000: 6.2 ( cpu=3.1 wifi=2.0 radio=1.1 )
+    Uid u0a150: 3.4 ( cpu=2.1 wifi=1.3 )
+  Screen: 12.4 mAh
+
+  Time on battery: 1h 30m 0s 000ms (100.0%) realtime, 1h 30m 0s 000ms (100.0%) uptime
+  Time on battery screen off: 1h 30m 0s 000ms (100.0%) realtime, 1h 30m 0s 000ms (100.0%) uptime
+  Total run time: 1h 30m 0s 000ms realtime, 1h 30m 0s 000ms uptime
+  Discharge: 160 mAh
+  Discharge (lower bound): 152 mAh
+  Discharge (upper bound): 168 mAh
+  Discharge (screen off): 160 mAh
+  Discharge: 4.0 percent
+  Discharge (screen off): 4.0 percent
+
+  Per-app mobile ms per packet:
+  Per-app WiFi ms per packet:
+
+  All kernel wake locks:
+  Kernel Wake lock "PowerManagerService.WakeLocks": 2m 10s 300ms (12 times) realtime
+  Kernel Wake lock "wifi": 45s 100ms (3 times) realtime
+
+  All partial wake locks:
+  Wake lock u0a200 *location*:com.spotnik.pontual.LocationService: 1h 25m 0s 000ms (4 times) realtime
+  Wake lock 1000 ActivityManager-Sleep: 3s 200ms (2 times) realtime
+
+  0:
+    Wake lock u0a200 *location*:com.spotnik.pontual.LocationService: 1h 25m 0s 000ms (4 times) realtime
+    Proc com.spotnik.pontual:
+      CPU: 18m 12s 400ms usr + 4m 2s 100ms krn ; 0ms fg
+    Apk com.spotnik.pontual:
+      Service com.spotnik.pontual.LocationService:
+        Created for: 1h 29m 0s 000ms uptime
+        Starts: 1, launches: 1
+      Service com.spotnik.pontual.SyncService:
+        Created for: 12m 0s 000ms uptime
+        Starts: 3, launches: 3
+
+  u0a100:
+    Mobile network: 0.1MB received, 0.0MB sent (packets 10 received, 5 sent)
+    Wi-Fi network: 0.2MB received, 0.0MB sent (packets 20 received, 10 sent)
+    Wake lock *location*:com.other.app.Service: 10m 0s 000ms (1 times) realtime
+    Foreground service for: 10m 0s 000ms realtime
+    Total cpu time: u=5m 0s 0ms s=1m 0s 0ms
+    Proc com.other.app:
+      CPU: 5m 0s 0ms usr + 1m 0s 0ms krn ; 0ms fg
+      1 starts
+    Apk com.other.app:
+      Service com.other.app.Service:
+        Created for: 10m 0s 000ms uptime
+        Starts: 1, launches: 1
+
+  u0a200:
+    Mobile network: 1.2MB received, 0.3MB sent (packets 1200 received, 800 sent)
+    Wi-Fi network: 5.6MB received, 1.1MB sent (packets 5400 received, 2100 sent)
+    Mobile radio active: 2m 10s 0ms (12.0%) 18x @ 144 mspp
+    Wi-Fi idle: 1h 20m 0s 0ms (88.9%)
+    Wi-Fi rx: 8m 0s 0ms (8.9%)
+    Wi-Fi tx: 2m 0s 0ms (2.2%)
+    Wi-Fi running: 1h 30m 0s 0ms (100.0%)
+    Wake lock *location*:com.spotnik.pontual.LocationService: 1h 25m 0s 000ms (4 times) realtime
+    Foreground service for: 1h 29m 0s 000ms realtime
+    Total cpu time: u=18m 12s 400ms s=4m 2s 100ms
+    Proc com.spotnik.pontual:
+      CPU: 18m 12s 400ms usr + 4m 2s 100ms krn ; 0ms fg
+      1 starts
+    Apk com.spotnik.pontual:
+      2 wakeup alarms
+      Service com.spotnik.pontual.LocationService:
+        Created for: 1h 29m 0s 000ms uptime
+        Starts: 1, launches: 1
+      Service com.spotnik.pontual.SyncService:
+        Created for: 12m 0s 000ms uptime
+        Starts: 3, launches: 3

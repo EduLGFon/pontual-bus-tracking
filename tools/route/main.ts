@@ -1,7 +1,8 @@
 // Route geometry: simplify traces and encode polylines.
 // Input: GPX tracks or GeoJSON LineString (field rides, never committed raw
-// unless the owner approves). Output: data/routes/<code>.geojson simplified
-// LineString plus encoded polyline for the app bundle. See ARCHITECTURE.md 7.4.
+// unless the owner approves). Output: data/routes/<code>.geojson (go/fallback)
+// and data/routes/<code>-return.geojson (return shape) simplified LineString
+// plus encoded polyline for the app bundle. See ARCHITECTURE.md 7.4.
 // Precision 5, Douglas-Peucker tolerance about 5 m.
 
 export interface Point {
@@ -147,16 +148,47 @@ export function toGeoJson(points: Point[]): string {
   });
 }
 
+/** Build the output filename for a route shape. `direction` is "go" (default)
+ *  or "return"; the return shape uses the "<code>-return" slot so it does
+ *  not overwrite the go shape. */
+export function routeFileName(code: string, direction = "go"): string {
+  const suffix = direction === "return" && !code.endsWith("-return")
+    ? "-return"
+    : "";
+  return `${code}${suffix}.geojson`;
+}
+
+/** Resolve the output code (and validate inputs) for a route shape. Throws on
+ *  bad code or unknown direction. */
+export function resolveRouteCode(
+  rawCode: string,
+  directionArg?: string,
+): string {
+  const direction = directionArg === undefined ? "go" : directionArg;
+  if (direction !== "go" && direction !== "return") {
+    throw new Error("bad direction");
+  }
+  if (!/^[a-z0-9-]{2,40}$/.test(rawCode)) {
+    throw new Error("bad code");
+  }
+  return direction === "return" && !rawCode.endsWith("-return")
+    ? `${rawCode}-return`
+    : rawCode;
+}
+
 if (import.meta.main) {
-  const [input, code, outDir] = Deno.args;
-  if (!input || !code || !outDir) {
+  const [input, rawCode, outDir, directionArg] = Deno.args;
+  if (!input || !rawCode || !outDir) {
     console.error(
-      "usage: route_main.ts <trace.gpx|trace.geojson> <code> <data/routes dir>",
+      "usage: route_main.ts <trace.gpx|trace.geojson> <code> <data/routes dir> [go|return]",
     );
     Deno.exit(2);
   }
-  if (!/^[a-z0-9-]{2,40}$/.test(code)) {
-    console.error("bad code");
+  let code: string;
+  try {
+    code = resolveRouteCode(rawCode, directionArg);
+  } catch (e) {
+    console.error((e as Error).message);
     Deno.exit(2);
   }
   const text = await Deno.readTextFile(input);
@@ -175,8 +207,12 @@ if (import.meta.main) {
     console.error("polyline exceeds 8 KB");
     Deno.exit(1);
   }
+  const direction = directionArg === "return" ? "return" : "go";
   await Deno.mkdir(outDir, { recursive: true });
-  await Deno.writeTextFile(`${outDir}/${code}.geojson`, toGeoJson(simple));
+  await Deno.writeTextFile(
+    `${outDir}/${routeFileName(rawCode, direction)}`,
+    toGeoJson(simple),
+  );
   console.log(
     `code=${code} raw=${raw.length} kept=${simple.length} polyline=${poly.length}B`,
   );

@@ -17,10 +17,41 @@ import 'os_info.dart';
 class DiagnosticsUploader {
   /// Creates an uploader. An optional [client] overrides the default
   /// global HTTP client (useful for tests).
-  const DiagnosticsUploader({this.client});
+  const DiagnosticsUploader({this.client, this.tokenReader});
 
   /// Optional HTTP client.
   final http.Client? client;
+
+  /// Optional token reader for tests.
+  final Future<String?> Function()? tokenReader;
+
+  static Future<SharedPreferences> Function() _prefsProvider =
+      SharedPreferences.getInstance;
+  static String? _pendingCrash;
+  static String? _pendingBundleId;
+
+  /// Overrides the SharedPreferences provider for tests.
+  @visibleForTesting
+  static void setPrefsProviderForTest(
+    Future<SharedPreferences> Function() provider,
+  ) {
+    _prefsProvider = provider;
+  }
+
+  /// Resets static test seams.
+  @visibleForTesting
+  static void resetForTest() {
+    _prefsProvider = SharedPreferences.getInstance;
+    _pendingCrash = null;
+    _pendingBundleId = null;
+    _inFlight = false;
+  }
+
+  /// Resets the SharedPreferences provider after tests.
+  @visibleForTesting
+  static void resetPrefsProviderForTest() {
+    resetForTest();
+  }
 
   /// SharedPreferences key for a persisted crash payload.
   static const String crashKey = 'diag_crash_v1';
@@ -32,13 +63,19 @@ class DiagnosticsUploader {
 
   /// Uploads pending records if the user opted in. Clears on success.
   Future<void> uploadIfOptedIn(bool optIn) async {
-    if (!optIn) return;
+    if (!optIn) {
+      await _clearLocalDiagnostics();
+      return;
+    }
     if (_inFlight) return;
     _inFlight = true;
     try {
       final List<Map<String, dynamic>> records = await Log.readPersisted();
       final String? crash = await _readCrash();
-      if (records.isEmpty && crash == null) return;
+      if (records.isEmpty && crash == null) {
+        await _clearBundleId();
+        return;
+      }
 
       String? bundleId = await _readBundleId();
       if (bundleId == null) {
@@ -46,7 +83,12 @@ class DiagnosticsUploader {
         await _storeBundleId(bundleId);
       }
 
-      final String? token = await const TokenStore().read();
+      String? token;
+      try {
+        token = await (tokenReader ?? const TokenStore().read)();
+      } on Object {
+        token = null;
+      }
       final List<Map<String, dynamic>> mapped = records
           .map(
             (Map<String, dynamic> r) => <String, dynamic>{
@@ -76,7 +118,7 @@ class DiagnosticsUploader {
           token,
           body,
         ).timeout(const Duration(seconds: 30));
-        if (res.statusCode == 204 || res.statusCode == 200) {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
           await Log.clearPersistedUpTo(records.length);
           await _clearCrashIfEquals(crash);
           await _clearBundleIdIfEquals(bundleId);
@@ -103,16 +145,19 @@ class DiagnosticsUploader {
 
   static Future<String?> _readCrash() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      return prefs.getString(crashKey);
+      final SharedPreferences prefs = await _prefsProvider();
+      final String? stored = prefs.getString(crashKey);
+      if (stored != null) return stored;
     } on Object {
-      return null;
+      // Fall back to in-memory pending crash.
     }
+    return _pendingCrash;
   }
 
   static Future<void> _clearCrash() async {
+    _pendingCrash = null;
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final SharedPreferences prefs = await _prefsProvider();
       await prefs.remove(crashKey);
     } on Object {
       // Ignore.
@@ -121,26 +166,33 @@ class DiagnosticsUploader {
 
   static Future<String?> _readBundleId() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      return prefs.getString(bundleIdKey);
+      final SharedPreferences prefs = await _prefsProvider();
+      final String? stored = prefs.getString(bundleIdKey);
+      if (stored != null) return stored;
     } on Object {
-      return null;
+      // Fall back to in-memory pending bundle id.
     }
+    return _pendingBundleId;
   }
 
   static Future<void> _storeBundleId(String id) async {
+    _pendingBundleId = id;
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final SharedPreferences prefs = await _prefsProvider();
       await prefs.setString(bundleIdKey, id);
+      _pendingBundleId = null;
     } on Object {
-      // Ignore.
+      // Keep in-memory pending bundle id for retry dedupe.
     }
   }
 
   static Future<void> _clearCrashIfEquals(String? sent) async {
     if (sent == null) return;
+    if (_pendingCrash == sent) {
+      _pendingCrash = null;
+    }
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final SharedPreferences prefs = await _prefsProvider();
       if (prefs.getString(crashKey) == sent) {
         await prefs.remove(crashKey);
       }
@@ -151,8 +203,11 @@ class DiagnosticsUploader {
 
   static Future<void> _clearBundleIdIfEquals(String? sent) async {
     if (sent == null) return;
+    if (_pendingBundleId == sent) {
+      _pendingBundleId = null;
+    }
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final SharedPreferences prefs = await _prefsProvider();
       if (prefs.getString(bundleIdKey) == sent) {
         await prefs.remove(bundleIdKey);
       }
@@ -161,13 +216,32 @@ class DiagnosticsUploader {
     }
   }
 
-  /// Persists a crash payload (truncated to the server limit).
-  static Future<void> persistCrash(String crash) async {
+  static Future<void> _clearBundleId() async {
+    _pendingBundleId = null;
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.setString(crashKey, _truncate(crash, 4000));
+      final SharedPreferences prefs = await _prefsProvider();
+      await prefs.remove(bundleIdKey);
     } on Object {
       // Ignore.
+    }
+  }
+
+  static Future<void> _clearLocalDiagnostics() async {
+    await Log.clearPersisted();
+    await _clearCrash();
+    await _clearBundleId();
+  }
+
+  /// Persists a crash payload (truncated to the server limit).
+  static Future<void> persistCrash(String crash) async {
+    final String truncated = _truncate(crash, 4000);
+    _pendingCrash = truncated;
+    try {
+      final SharedPreferences prefs = await _prefsProvider();
+      await prefs.setString(crashKey, truncated);
+      _pendingCrash = null;
+    } on Object {
+      // Keep in-memory pending crash for next upload attempt.
     }
   }
 
@@ -182,12 +256,9 @@ class DiagnosticsUploader {
     final String exception = details.exceptionAsString();
     final String ctx = details.context?.toString() ?? '';
     final String stack = details.stack?.toString() ?? '';
-    final String stackPart = stack.length > 1000
-        ? stack.substring(0, 1000)
-        : stack;
     final List<String> parts = <String>[exception];
     if (ctx.isNotEmpty) parts.add(ctx);
-    if (stackPart.isNotEmpty) parts.add(stackPart);
+    if (stack.isNotEmpty) parts.add(stack);
     return _truncate(parts.join('\n'), 4000);
   }
 

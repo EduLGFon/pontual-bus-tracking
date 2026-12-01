@@ -6,6 +6,11 @@ import type { LineResolver } from "../data/lines.ts";
 import { arrivalsPayload } from "../domain/arrivals.ts";
 import { decodePolyline } from "../domain/geo.ts";
 import {
+  nextTypicalPassage,
+  saoPauloDayOfWeek,
+  saoPauloMinuteOfDay,
+} from "../domain/passages.ts";
+import {
   findStopGroup,
   groupStops,
   stopMergeRadiusM,
@@ -28,6 +33,26 @@ import { Hub } from "../ws/hub.ts";
 type Vars = {
   Variables: { requestId: string; deviceId: string; clientIp: string };
 };
+
+interface StopArrivalItem {
+  line: number;
+  code: string;
+  vehicle: number;
+  eta_s: number;
+  conf: string;
+  n: number;
+  m: string;
+}
+
+interface StopHistoryItem {
+  line: number;
+  code: string;
+  dir: number;
+  min: number;
+  day: 0 | 1;
+  n: number;
+  conf: "high" | "medium" | "low";
+}
 
 export interface ReadDeps {
   store: Store;
@@ -267,19 +292,17 @@ export function buildReadRoutes(deps: ReadDeps): Hono<Vars> {
     }));
   }
 
-  async function arrivalItems(group: StopGroup, nowMs: number) {
+  async function arrivalPayload(
+    group: StopGroup,
+    nowMs: number,
+  ): Promise<{ items: StopArrivalItem[]; hist: StopHistoryItem[] }> {
     const learning = deps.learning;
-    if (!learning) return [];
+    if (!learning) return { items: [], hist: [] };
     const lcfg = learning.configSnapshot();
-    const items: Array<{
-      line: number;
-      code: string;
-      vehicle: number;
-      eta_s: number;
-      conf: string;
-      n: number;
-      m: string;
-    }> = [];
+    const items: StopArrivalItem[] = [];
+    const hist: StopHistoryItem[] = [];
+    const dayOfWeek = saoPauloDayOfWeek(nowMs);
+    const nowMinute = saoPauloMinuteOfDay(nowMs);
     const distinctLines = [...new Set(group.members.map((m) => m.lineId))];
     for (const lineId of distinctLines) {
       const line = deps.lines(lineId);
@@ -294,6 +317,32 @@ export function buildReadRoutes(deps: ReadDeps): Hono<Vars> {
         (m) => m.lineId === lineId && m.direction === servedDir,
       );
       if (!chosen) continue;
+
+      // Typical passage history is independent of live vehicles: a line with
+      // no bus running still shows when it usually passes here. Today's
+      // histogram wins; the day=1 fallback uses tomorrow's weekday, never
+      // today's leftover clusters. Aggregates below two samples stay hidden.
+      // Both weekdays come from one query; the pure clustering keeps its
+      // today-then-tomorrow semantics.
+      const tomorrowDayOfWeek = (dayOfWeek + 1) % 7;
+      const binsByDay = await learning.passageBins(chosen.id, [
+        dayOfWeek,
+        tomorrowDayOfWeek,
+      ]);
+      const todayBins = binsByDay.get(dayOfWeek) ?? [];
+      const tomorrowBins = binsByDay.get(tomorrowDayOfWeek) ?? [];
+      const next = nextTypicalPassage(todayBins, tomorrowBins, nowMinute);
+      if (next) {
+        hist.push({
+          line: lineId,
+          code: line.code ?? String(lineId),
+          dir: servedDir,
+          min: next.minute,
+          day: next.dayOffset,
+          n: next.samples,
+          conf: next.confidence,
+        });
+      }
 
       const stopList = stops.map((s) => ({
         id: s.id,
@@ -335,7 +384,7 @@ export function buildReadRoutes(deps: ReadDeps): Hono<Vars> {
         });
       }
     }
-    return items;
+    return { items, hist };
   }
 
   app.get("/v1/lines/:id/learned-route", async (c) => {
@@ -572,9 +621,12 @@ export function buildReadRoutes(deps: ReadDeps): Hono<Vars> {
     const group = findStopGroup(await loadStopGroups(), id);
     if (!group) return c.json({ e: "not_found" }, 404);
     const nowMs = Date.now();
-    const items = await arrivalItems(group, nowMs);
+    const { items, hist } = await arrivalPayload(group, nowMs);
     c.header("Cache-Control", "public, max-age=10");
-    return c.json({ id: group.id, now: Math.floor(nowMs / 1000), items }, 200);
+    return c.json(
+      { id: group.id, now: Math.floor(nowMs / 1000), items, hist },
+      200,
+    );
   });
 
   return app;

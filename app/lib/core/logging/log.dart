@@ -46,10 +46,28 @@ class Log {
   static final List<LogRecord> _ring = <LogRecord>[];
   static const String _persistKey = 'diag_logs_v1';
   static const int _persistCap = 500;
+  static final List<String> _pendingPersist = <String>[];
 
   // Serializes persisted writes so concurrent warnings never clobber
   // each other (read-modify-write chain).
   static Future<void> _persistChain = Future<void>.value();
+
+  static Future<SharedPreferences> Function() _prefsProvider =
+      SharedPreferences.getInstance;
+
+  /// Overrides the SharedPreferences provider for tests.
+  @visibleForTesting
+  static void setPrefsProviderForTest(
+    Future<SharedPreferences> Function() provider,
+  ) {
+    _prefsProvider = provider;
+  }
+
+  /// Resets the SharedPreferences provider after tests.
+  @visibleForTesting
+  static void resetPrefsProviderForTest() {
+    _prefsProvider = SharedPreferences.getInstance;
+  }
 
   /// Recent warnings and errors, newest last. For on-device debugging only.
   static List<LogRecord> get recent => List<LogRecord>.unmodifiable(_ring);
@@ -57,26 +75,30 @@ class Log {
   /// Appends a record to the persisted list (best effort, never throws).
   /// Writes are serialized through [_persistChain] to avoid clobbering.
   static void _persist(LogRecord record) {
+    final String encoded = jsonEncode(<String, dynamic>{
+      'l': record.level == LogLevel.warning ? 'w' : 'e',
+      'm': record.message,
+      'c': record.context,
+      't': DateTime.now().millisecondsSinceEpoch,
+    });
     _persistChain = _persistChain.then((_) async {
+      _pendingPersist.add(encoded);
+      while (_pendingPersist.length > _persistCap) {
+        _pendingPersist.removeAt(0);
+      }
       try {
-        final SharedPreferences prefs = await SharedPreferences.getInstance();
+        final SharedPreferences prefs = await _prefsProvider();
         final List<String> raw =
             prefs.getStringList(_persistKey) ?? const <String>[];
         final List<String> next = List<String>.from(raw);
-        next.add(
-          jsonEncode(<String, dynamic>{
-            'l': record.level == LogLevel.warning ? 'w' : 'e',
-            'm': record.message,
-            'c': record.context,
-            't': DateTime.now().millisecondsSinceEpoch,
-          }),
-        );
+        next.addAll(_pendingPersist);
         while (next.length > _persistCap) {
-          next.removeAt(0);
+          next.removeRange(0, next.length - _persistCap);
         }
         await prefs.setStringList(_persistKey, next);
+        _pendingPersist.clear();
       } on Object {
-        // Never fail logging.
+        // Keep pending records for the next persist attempt.
       }
     });
   }
@@ -88,12 +110,23 @@ class Log {
   /// Reads persisted records.
   static Future<List<Map<String, dynamic>>> readPersisted() async {
     try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final SharedPreferences prefs = await _prefsProvider();
       final List<String> raw =
           prefs.getStringList(_persistKey) ?? const <String>[];
-      return raw
-          .map((String s) => jsonDecode(s) as Map<String, dynamic>)
-          .toList();
+      final List<Map<String, dynamic>> out = <Map<String, dynamic>>[];
+      for (final String s in raw) {
+        try {
+          final Object? decoded = jsonDecode(s);
+          if (decoded is Map<String, dynamic>) {
+            out.add(decoded);
+          } else if (decoded is Map) {
+            out.add(Map<String, dynamic>.from(decoded));
+          }
+        } on Object {
+          // Skip malformed record, keep others.
+        }
+      }
+      return out;
     } on Object {
       return const <Map<String, dynamic>>[];
     }
@@ -101,36 +134,58 @@ class Log {
 
   /// Clears persisted records after a successful upload.
   static Future<void> clearPersisted() async {
-    try {
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      await prefs.remove(_persistKey);
-    } on Object {
-      // Ignore.
-    }
+    final Completer<void> done = Completer<void>();
+    _persistChain = _persistChain
+        .then((_) async {
+          // SECURITY: drop pending records inside the chain so a later
+          // persist cannot re-write data from before an opt-out clear.
+          _pendingPersist.clear();
+          try {
+            final SharedPreferences prefs = await _prefsProvider();
+            await prefs.remove(_persistKey);
+          } on Object {
+            // Ignore.
+          }
+        })
+        .then(done.complete, onError: done.completeError);
+    return done.future;
   }
 
   /// Removes only the first [count] persisted records, keeping any appended
-  /// since the snapshot was taken (cap 500 stays).
+  /// since the snapshot was taken (cap 500 stays). Pending writes from
+  /// failed persists are dropped conservatively with this clear.
   static Future<void> clearPersistedUpTo(int count) async {
-    try {
-      if (count <= 0) return;
-      final SharedPreferences prefs = await SharedPreferences.getInstance();
-      final List<String> raw =
-          prefs.getStringList(_persistKey) ?? const <String>[];
-      if (raw.isEmpty) return;
-      if (count >= raw.length) {
-        await prefs.remove(_persistKey);
-        return;
-      }
-      await prefs.setStringList(_persistKey, raw.sublist(count));
-    } on Object {
-      // Ignore.
-    }
+    if (count <= 0) return;
+    final Completer<void> done = Completer<void>();
+    _persistChain = _persistChain
+        .then((_) async {
+          // Conservative: any pending record from before this clear is
+          // dropped with the uploaded slice; see clearPersisted().
+          _pendingPersist.clear();
+          try {
+            final SharedPreferences prefs = await _prefsProvider();
+            final List<String> raw =
+                prefs.getStringList(_persistKey) ?? const <String>[];
+            if (raw.isEmpty) return;
+            if (count >= raw.length) {
+              await prefs.remove(_persistKey);
+              return;
+            }
+            await prefs.setStringList(_persistKey, raw.sublist(count));
+          } on Object {
+            // Ignore.
+          }
+        })
+        .then(done.complete, onError: done.completeError);
+    return done.future;
   }
 
   /// Clears the ring buffer. Used by tests.
   @visibleForTesting
-  static void clearForTest() => _ring.clear();
+  static void clearForTest() {
+    _ring.clear();
+    _pendingPersist.clear();
+  }
 
   /// Logs a debug line (debug builds only).
   static void d(String message, [String context = '']) {

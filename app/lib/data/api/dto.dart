@@ -126,6 +126,7 @@ class ArrivalsPayload {
     required this.passages,
     required this.headwayMin,
     required this.sampleSize,
+    this.headwayP90Min,
   });
 
   /// Response time as epoch seconds.
@@ -143,6 +144,9 @@ class ArrivalsPayload {
   /// How many sightings back the values. Zero hides history cards.
   final int sampleSize;
 
+  /// 90th percentile headway in minutes, null below 3 sightings.
+  final double? headwayP90Min;
+
   /// Parses a payload. Wrong types fall back to empty (hidden).
   factory ArrivalsPayload.fromJson(Map<String, dynamic> json) {
     final Object? rawPassages = json['passages'];
@@ -154,6 +158,9 @@ class ArrivalsPayload {
           : const <int>[],
       headwayMin: json['headwayMin'] is num
           ? (json['headwayMin'] as num).toDouble()
+          : null,
+      headwayP90Min: json['headwayP90Min'] is num
+          ? (json['headwayP90Min'] as num).toDouble()
           : null,
       sampleSize: json['sampleSize'] is int ? json['sampleSize'] as int : 0,
     );

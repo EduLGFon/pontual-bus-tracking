@@ -224,6 +224,8 @@ void main() {
       expect(starts, 1);
       expect(r.controller.endKind, TripEndKind.automatic);
       expect(r.controller.endDetail, 'timeout');
+      // The timeout ends the trip for good: no resume is offered.
+      expect(r.intents.current, isNull);
       r.controller.dispose();
       await r.positions.close();
     });

@@ -61,6 +61,7 @@ class VehicleRow extends StatelessWidget {
       bits.add(speed);
     }
     bits.add(UiStrings.aboard(vehicle.members));
+    bits.add(UiStrings.vehicleTrust(vehicle.trust));
     final String? eta = _nonEmpty(personalEta);
     final String? etaSemantic = _nonEmpty(personalEtaSemantic);
     final String speedClause = vehicle.speedKmh == null
@@ -69,7 +70,8 @@ class VehicleRow extends StatelessWidget {
     final String a11y =
         '$label, atualizado há ${_ageWords(vehicle.ageSeconds)}, '
         '$speedClause'
-        '${UiStrings.aboard(vehicle.members)}.'
+        '${UiStrings.aboard(vehicle.members)}. '
+        '${UiStrings.vehicleTrust(vehicle.trust)}.'
         '${etaSemantic == null ? '' : ' $etaSemantic'}';
     return SurfaceCard(
       onTap: onTap,

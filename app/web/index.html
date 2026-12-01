@@ -48,6 +48,15 @@
 
   <title>Pontual - ônibus ao vivo em São Mateus</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- Self-host the 3D map libraries; relative paths respect <base href>.
+       See maps/vendor/NOTICE.md for versions, hashes and licences. -->
+  <script>
+    window.flutterMapLibre = {
+      maplibreGlBaseUrl: 'maps/vendor/maplibre/',
+      pmtilesBaseUrl: 'maps/vendor/pmtiles/',
+    };
+  </script>
 </head>
 <body>
   <div id="splash" aria-hidden="true">

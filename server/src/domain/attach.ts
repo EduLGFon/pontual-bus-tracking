@@ -14,6 +14,12 @@ export function predictedVehicle(
   return { ...p, ageS };
 }
 
+/** Smallest angular difference between two headings in degrees [0, 180]. */
+function headingDiffDeg(a: number, b: number): number {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
 /** Find the nearest attachable vehicle of the same line. */
 export function nearestVehicle(
   vehicles: Vehicle[],
@@ -21,6 +27,7 @@ export function nearestVehicle(
   lat: number,
   lng: number,
   speedMps: number,
+  heading: number | null,
   nowMs: number,
   cfg: EngineConfig,
 ): Vehicle | null {
@@ -28,6 +35,12 @@ export function nearestVehicle(
   let bestD = Infinity;
   for (const v of vehicles) {
     if (v.lineId !== lineId) continue;
+    if (
+      heading !== null && v.heading !== null &&
+      headingDiffDeg(heading, v.heading) > cfg.attachHeadingMaxDiffDeg
+    ) {
+      continue;
+    }
     const p = predictedVehicle(v, nowMs);
     const tol = attachTolM(
       cfg.attachBaseTolM,

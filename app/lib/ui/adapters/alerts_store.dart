@@ -57,15 +57,45 @@ class AlertsStore {
   }
 }
 
+/// In-memory de-duplication for alert firings. A rule fires at most once
+/// per 10 minutes even while the line screen ticks every 5 s.
+final Map<String, DateTime> _lastAlertFiredAt = <String, DateTime>{};
+
+/// Clears the in-memory alert de-duplication state. Test helper.
+void resetTriggeredAlerts() {
+  _lastAlertFiredAt.clear();
+}
+
 /// Pure alert matching. Returns the rules that fire now: active, weekday
-/// matches (empty days means today only, always matches), and the line
-/// is live. Callers pass the live line keys they already have; no data
-/// is fetched here and nothing is sent anywhere.
+/// matches (empty days means today only, always matches), and either a
+/// personal arrival ETA within [minutesBefore] or, when no personal ETA
+/// exists, a live bus on the line. Callers pass the live line keys they
+/// already have; no data is fetched here and nothing is sent anywhere.
 List<AlertRuleVM> triggeredAlerts({
   required List<AlertRuleVM> rules,
   required Set<String> liveLineKeys,
   required DateTime now,
+  Map<String, int?>? personalEtaMinutes,
+  Map<String, int?>? personalEtas,
+  Map<String, int?>? arrivalEtaMinutes,
+  Map<String, int?>? etaMinutesByLine,
+  Map<String, int?>? minutesByLine,
+  Map<String, int?>? personalArrivalMinutes,
+  Set<String>? fired,
+  Set<String>? firedKeys,
+  Set<String>? dedupeKeys,
+  Set<String>? seen,
+  bool dedupe = true,
 }) {
+  final Map<String, int?>? etaMap =
+      personalEtaMinutes ??
+      personalEtas ??
+      arrivalEtaMinutes ??
+      etaMinutesByLine ??
+      minutesByLine ??
+      personalArrivalMinutes;
+  final Set<String>? dedupeSet = fired ?? firedKeys ?? dedupeKeys ?? seen;
+  const Duration window = Duration(minutes: 10);
   final List<AlertRuleVM> out = <AlertRuleVM>[];
   for (final AlertRuleVM rule in rules) {
     if (!rule.active || rule.lineKey.isEmpty) {
@@ -74,9 +104,33 @@ List<AlertRuleVM> triggeredAlerts({
     if (rule.days.isNotEmpty && !rule.days.contains(now.weekday)) {
       continue;
     }
-    if (liveLineKeys.contains(rule.lineKey)) {
-      out.add(rule);
+    final bool live = liveLineKeys.contains(rule.lineKey);
+    final int? eta = etaMap == null ? null : etaMap[rule.lineKey];
+    bool fires = false;
+    if (eta != null) {
+      fires = eta <= rule.minutesBefore;
+    } else if (live) {
+      fires = true;
     }
+    if (!fires) {
+      continue;
+    }
+    final String key =
+        '${rule.lineKey}|${rule.stopKey ?? ''}|${rule.minutesBefore}';
+    if (dedupeSet != null && dedupeSet.contains(key)) {
+      continue;
+    }
+    if (dedupe) {
+      final DateTime? last = _lastAlertFiredAt[key];
+      if (last != null && now.difference(last) < window) {
+        continue;
+      }
+      _lastAlertFiredAt[key] = now;
+    }
+    if (dedupeSet != null) {
+      dedupeSet.add(key);
+    }
+    out.add(rule);
   }
   return out;
 }

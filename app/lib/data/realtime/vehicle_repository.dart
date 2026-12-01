@@ -24,6 +24,7 @@ class ClientVehicle {
     required this.ageS,
     this.paceKmh,
     this.receivedAtMs,
+    this.trust,
   });
 
   /// Vehicle id from the snapshot row.
@@ -54,6 +55,9 @@ class ClientVehicle {
   /// Smoothed live pace in km/h (D30). Null on old servers or 7-field rows.
   final double? paceKmh;
 
+  /// Vehicle trust level 0..2 from the server (U4/U10). Null on old rows.
+  final int? trust;
+
   /// Age of the position at monotonic [nowMs]: the server age at receipt
   /// plus the time elapsed on this device. Keeps the last ping time moving
   /// when the socket drops instead of freezing it at the received value.
@@ -68,7 +72,7 @@ class ClientVehicle {
   }
 
   /// Copy with overrides applied. [receivedAtMs] is only ever set here.
-  ClientVehicle copyWith({int? ageS, int? receivedAtMs}) {
+  ClientVehicle copyWith({int? ageS, int? receivedAtMs, int? trust}) {
     return ClientVehicle(
       id: id,
       lat: lat,
@@ -79,6 +83,7 @@ class ClientVehicle {
       ageS: ageS ?? this.ageS,
       paceKmh: paceKmh,
       receivedAtMs: receivedAtMs ?? this.receivedAtMs,
+      trust: trust ?? this.trust,
     );
   }
 
@@ -94,6 +99,7 @@ class ClientVehicle {
       members: row[5] as int,
       ageS: row[6] as int,
       paceKmh: row.length > 7 ? (row[7] as num?)?.toDouble() : null,
+      trust: row.length > 8 ? _trustOf(row[8]) : null,
     );
   }
 }
@@ -629,4 +635,19 @@ class VehicleRepository {
   void dispose() {
     _changeController.close();
   }
+}
+
+/// Parses a trust level from a snapshot field. Invalid or out-of-range
+/// values fall back to null instead of throwing.
+int? _trustOf(Object? raw) {
+  int? value;
+  if (raw is int) {
+    value = raw;
+  } else if (raw is num) {
+    value = raw.round();
+  }
+  if (value == null || value < 0 || value > 2) {
+    return null;
+  }
+  return value;
 }

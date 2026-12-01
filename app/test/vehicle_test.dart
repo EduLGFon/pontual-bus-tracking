@@ -441,4 +441,39 @@ void main() {
     await r.stop();
     await channel.dispose();
   });
+  test('fromRow keeps 7/8-field rows valid and parses trust 0/1/2', () {
+    final List<dynamic> base = <dynamic>[3, -18.72, -39.85, 90, 29, 1, 4];
+    final ClientVehicle seven = ClientVehicle.fromRow(List<dynamic>.from(base));
+    expect(seven.paceKmh, isNull);
+    expect(seven.trust, isNull);
+
+    final ClientVehicle eight = ClientVehicle.fromRow(
+      List<dynamic>.from(base)..add(27.5),
+    );
+    expect(eight.paceKmh, 27.5);
+    expect(eight.trust, isNull);
+
+    for (int level = 0; level <= 2; level++) {
+      final ClientVehicle v = ClientVehicle.fromRow(
+        List<dynamic>.from(base)..addAll(<dynamic>[27.5, level]),
+      );
+      expect(v.trust, level);
+    }
+  });
+
+  test('fromRow ignores invalid trust values', () {
+    final List<dynamic> base = <dynamic>[3, -18.72, -39.85, 90, 29, 1, 4, 27.5];
+    expect(
+      ClientVehicle.fromRow(List<dynamic>.from(base)..add('nope')).trust,
+      isNull,
+    );
+    expect(
+      ClientVehicle.fromRow(List<dynamic>.from(base)..add(7)).trust,
+      isNull,
+    );
+    expect(
+      ClientVehicle.fromRow(List<dynamic>.from(base)..add(null)).trust,
+      isNull,
+    );
+  });
 }

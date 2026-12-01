@@ -94,6 +94,7 @@ export interface EngineConfig {
   attachBaseTolM: number;
   attachSpeedFactor: number;
   attachTolMaxM: number;
+  attachHeadingMaxDiffDeg: number;
   coherenceFailsToDetach: number;
   movingSpeedMps: number;
   movingTicksToPublish: number;
@@ -127,6 +128,7 @@ export function defaultEngineConfig(): EngineConfig {
     attachBaseTolM: 80,
     attachSpeedFactor: 0.5,
     attachTolMaxM: 400,
+    attachHeadingMaxDiffDeg: 90,
     coherenceFailsToDetach: 2,
     movingSpeedMps: 3,
     movingTicksToPublish: 1,

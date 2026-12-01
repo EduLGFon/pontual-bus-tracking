@@ -1,0 +1,4 @@
+this is not a valid dump
+random bytes and nonsense
+{}[]<>&
+no metrics here

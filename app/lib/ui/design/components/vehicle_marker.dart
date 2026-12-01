@@ -117,7 +117,7 @@ class VehicleMarker extends StatelessWidget {
     final int ordinal = vehicle.ordinal ?? 1;
     final int ageS = vehicle.ageSeconds;
     final String age = ageS < 60 ? '$ageS s' : '${(ageS + 59) ~/ 60} min';
-    return 'Ônibus $ordinal, há $age, ${UiStrings.aboard(vehicle.members)}';
+    return 'Ônibus $ordinal, há $age, ${UiStrings.aboard(vehicle.members)}, ${UiStrings.vehicleTrust(vehicle.trust)}';
   }
 }
 

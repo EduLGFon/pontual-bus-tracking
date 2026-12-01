@@ -24,12 +24,20 @@ import 'package:pontual/ui/design/tokens/spacing.dart';
 import 'package:pontual/ui/features/line/line_dock.dart';
 import 'package:pontual/ui/features/line/line_expanded.dart';
 import 'package:pontual/ui/features/line/line_map.dart';
+import 'package:pontual/features/map3d/map_camera_controls.dart';
+import 'package:pontual/features/map3d/map_mode.dart';
+import 'package:pontual/features/map3d/map3d_loader.dart';
+import 'package:pontual/features/map3d/map3d_math.dart';
+import 'package:pontual/ui/features/map3d/map_mode_switch.dart';
+// Deferred so the MapLibre engine loads only when 3D is selected.
+import 'package:pontual/features/map3d/map3d_view.dart' deferred as map3d;
 import 'package:pontual/ui/features/line/stop_sheet.dart';
 import 'package:pontual/ui/features/line/line_not_found.dart';
 import 'package:pontual/ui/features/line/line_sheet.dart';
 import 'package:pontual/ui/features/line/line_sheet_geometry.dart';
 import 'package:pontual/ui/features/line/my_stop_location.dart';
 import 'package:pontual/ui/features/line/personal_arrival_providers.dart';
+import 'package:pontual/ui/features/line/personal_stop_match.dart';
 import 'package:pontual/ui/features/line/viewer_location.dart';
 import 'package:pontual/ui/models/report_vm.dart';
 import 'package:pontual/ui/models/vehicle_vm.dart';
@@ -59,6 +67,8 @@ class _LineScreenState extends ConsumerState<LineScreen>
     with RouteAware, WidgetsBindingObserver {
   final DraggableScrollableController _sheet = DraggableScrollableController();
   final GlobalKey<LineMapState> _mapKey = GlobalKey<LineMapState>();
+  final GlobalKey _map3dKey = GlobalKey();
+  final Map3dLoader _map3dLoader = Map3dLoader();
 
   StaticLine? _staticLine;
   bool _streamStarted = false;
@@ -89,13 +99,13 @@ class _LineScreenState extends ConsumerState<LineScreen>
   /// initState, where it silently no-ops.
   bool _didInitialFit = false;
 
-  /// Whether that fit already framed live vehicles. When the first fit ran
-  /// on an empty vehicle list and buses arrive later, one more fit frames
-  /// them, unless the rider already took the camera.
-  bool _initialFitHadVehicles = false;
-
   /// True once the one automatic viewer-fix attempt was scheduled.
   bool _autoFixScheduled = false;
+
+  /// Camera captured before a 2D/3D switch, restored on the new map.
+  latlong2.LatLng? _pendingInitialCenter;
+  double? _pendingInitialZoom;
+  bool _skipInitialFit = false;
 
   /// False while the app is not resumed. Refreshes wait for resume.
   bool _resumed = true;
@@ -188,6 +198,18 @@ class _LineScreenState extends ConsumerState<LineScreen>
       // stream. The handler throttles itself to one refresh per minute.
       ref.listen<AsyncValue<int>>(vehicleTickProvider, (_, _) {
         _onVehicleTick();
+      });
+      ref.listen<MapMode>(mapModeProvider, (MapMode? previous, MapMode next) {
+        if (previous != null && previous != next) {
+          final MapCameraControls? active = _mapStateFor(previous);
+          final CameraSnapshot? snap = active?.cameraSnapshot;
+          _pendingInitialCenter = snap?.center;
+          _pendingInitialZoom = snap?.zoom;
+          _skipInitialFit = true;
+        }
+        if (previous == MapMode.threeD && next == MapMode.flat) {
+          _map3dLoader.reset();
+        }
       });
       _scheduleAutoViewerFix();
       _startStream(staticLine.id);
@@ -367,28 +389,140 @@ class _LineScreenState extends ConsumerState<LineScreen>
 
   /// The map layer, shared by both layouts. [controlsBottomPadding] keeps
   /// the recenter control above the sheet or the dock.
+  MapCameraControls? get _activeMapState {
+    return _mapStateFor(ref.read(mapModeProvider));
+  }
+
+  MapCameraControls? _mapStateFor(MapMode mode) {
+    if (mode == MapMode.threeD) {
+      return _map3dKey.currentState as MapCameraControls?;
+    }
+    return _mapKey.currentState;
+  }
+
   Widget _mapLayer(
     List<VehicleVM> vehicles, {
     double controlsBottomPadding = Space.x3,
     PersonalArrivalVM? personal,
+  }) {
+    final List<GlobalStop> stops =
+        ref.watch(allStopsProvider).value ?? const <GlobalStop>[];
+    final String code = _staticLine?.code ?? '';
+    final int? lineId = _staticLine?.id;
+    final ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}) decoded =
+        (code.isEmpty || lineId == null)
+        ? (go: const <latlong2.LatLng>[], back: const <latlong2.LatLng>[])
+        : ref.watch(decodedRouteProvider((lineId: lineId, code: code)));
+    final List<latlong2.LatLng> routePoints = decoded.go;
+    final List<latlong2.LatLng> returnRoutePoints = decoded.back;
+    final GlobalStop? personalGlobal = matchPersonalStop(
+      stops: stops,
+      stopId: personal?.stopId,
+      lat: personal?.stopLat,
+      lng: personal?.stopLng,
+    );
+    final latlong2.LatLng? personalStop =
+        personal?.stopLat != null && personal?.stopLng != null
+        ? latlong2.LatLng(personal!.stopLat!, personal.stopLng!)
+        : null;
+    final MapMode mode = ref.watch(mapModeProvider);
+    final Widget map = mode == MapMode.threeD
+        ? FutureBuilder<void>(
+            future: _map3dLoader.load(map3d.loadLibrary),
+            builder: (BuildContext context, AsyncSnapshot<void> snapshot) {
+              if (snapshot.hasError) {
+                _map3dLoader.reset();
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) {
+                    ref.read(mapModeProvider.notifier).set(MapMode.flat);
+                  }
+                });
+                return const Center(
+                  child: Text('Não foi possível carregar o mapa 3D.'),
+                );
+              }
+              if (snapshot.connectionState != ConnectionState.done) {
+                return const SizedBox.shrink();
+              }
+              return map3d.Map3dView(
+                key: _map3dKey,
+                lineKey: code,
+                initialCenter: _pendingInitialCenter,
+                initialZoom: _pendingInitialZoom,
+                modeSwitch: const MapModeSwitch(),
+                vehicles: vehicles,
+                routePoints: routePoints,
+                returnRoutePoints: returnRoutePoints,
+                dashedRoute: !(_staticLine?.pilot ?? false),
+                stops: stops,
+                personalStop: personalStop,
+                personalStopGlobal: personalGlobal,
+                selectedKey: _selectedKey,
+                dataSaver: ref.watch(settingsProvider).dataSaver,
+                viewerPosition: ref.watch(viewerFixProvider).position,
+                onVehicleTap: (VehicleVM v) => _focus(v, true),
+                onStopTap: (GlobalStop s) => showStopSheet(context, s),
+                onPan: () => setState(() => _panned = true),
+                panned: _panned,
+                onUnavailable: () {
+                  _map3dLoader.reset();
+                  if (mounted) {
+                    ref.read(mapModeProvider.notifier).set(MapMode.flat);
+                  }
+                },
+              );
+            },
+          )
+        : _buildLineMap(
+            vehicles,
+            personal,
+            controlsBottomPadding,
+            initialCenter: _pendingInitialCenter,
+            initialZoom: _pendingInitialZoom,
+          );
+    // The map widget owns the overlay rail, so the switch is a parameter
+    // instead of a second Positioned that could drift over the chips.
+    return map;
+  }
+
+  Widget _buildLineMap(
+    List<VehicleVM> vehicles,
+    PersonalArrivalVM? personal,
+    double controlsBottomPadding, {
+    latlong2.LatLng? initialCenter,
+    double? initialZoom,
   }) {
     final String tileUrl = ref.watch(tileUrlProvider).value ?? _tileUrlFallback;
     final List<GlobalStop> stops =
         ref.watch(allStopsProvider).value ?? const <GlobalStop>[];
     final String code = _staticLine?.code ?? '';
     final int? lineId = _staticLine?.id;
-    final List<latlong2.LatLng> routePoints = (code.isEmpty || lineId == null)
-        ? const <latlong2.LatLng>[]
+    final ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}) decoded =
+        (code.isEmpty || lineId == null)
+        ? (go: const <latlong2.LatLng>[], back: const <latlong2.LatLng>[])
         : ref.watch(decodedRouteProvider((lineId: lineId, code: code)));
+    final List<latlong2.LatLng> routePoints = decoded.go;
+    final List<latlong2.LatLng> returnRoutePoints = decoded.back;
+    // The personal stop is a learned stop of this line: the global stop
+    // that carries it opens the same sheet as any other dot. Only the
+    // opaque ids travel; the coordinates stay on the device.
+    final GlobalStop? personalGlobal = matchPersonalStop(
+      stops: stops,
+      stopId: personal?.stopId,
+      lat: personal?.stopLat,
+      lng: personal?.stopLng,
+    );
     return LineMap(
       // Global key so the parent can command the camera without rebuilding
       // the map when the sheet moves.
       key: _mapKey,
       lineKey: code,
+      modeSwitch: const MapModeSwitch(),
       vehicles: vehicles,
       tileUrlTemplate: tileUrl,
       stops: stops,
       routePoints: routePoints,
+      returnRoutePoints: returnRoutePoints,
       dashedRoute: !(_staticLine?.pilot ?? false),
       panned: _panned,
       selectedKey: _selectedKey,
@@ -399,12 +533,16 @@ class _LineScreenState extends ConsumerState<LineScreen>
       personalStopLabel: personal?.stopDistanceM == null
           ? null
           : UiStrings.myStopMapLabel(personal!.stopDistanceM!),
+      personalStopGlobal: personalGlobal,
       controlsBottomPadding: controlsBottomPadding,
+      initialCenter: initialCenter,
+      initialZoom: initialZoom,
       onPan: () => setState(() => _panned = true),
       onLocateViewer: _locateViewer,
       onLocateBus: () {
         setState(() => _panned = false);
-        _mapKey.currentState?.centerOnClosestBus();
+        // ignore: avoid_dynamic_calls
+        _activeMapState?.centerOnClosestBus();
       },
       onVehicleTap: (VehicleVM v) => _focus(v, true),
       onStopTap: (GlobalStop s) => showStopSheet(context, s),
@@ -420,28 +558,22 @@ class _LineScreenState extends ConsumerState<LineScreen>
     List<VehicleVM> vehicles, {
     required EdgeInsets padding,
   }) {
-    if (_didInitialFit) {
-      if (!_initialFitHadVehicles &&
-          vehicles.isNotEmpty &&
-          !_panned &&
-          _mapKey.currentState != null) {
-        _initialFitHadVehicles = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && !_panned) {
-            _mapKey.currentState?.fitToContent(padding: padding);
-          }
-        });
-      }
+    if (_skipInitialFit) {
+      _skipInitialFit = false;
+      _didInitialFit = true;
       return;
     }
-    if (_mapKey.currentState == null) {
+    final bool hasActiveMap = _activeMapState != null;
+    if (_didInitialFit) {
+      return;
+    }
+    if (!canInitialFit(hasActiveMap: hasActiveMap)) {
       return;
     }
     _didInitialFit = true;
-    _initialFitHadVehicles = vehicles.isNotEmpty;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _mapKey.currentState?.fitToContent(padding: padding);
+        _activeMapState?.focusOnUserOrCity(padding: padding);
       }
     });
   }
@@ -495,7 +627,8 @@ class _LineScreenState extends ConsumerState<LineScreen>
     setState(() => _mapOpened = true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _mapKey.currentState?.fitToContent();
+        // ignore: avoid_dynamic_calls
+        _activeMapState?.focusOnUserOrCity();
       }
     });
   }
@@ -599,13 +732,15 @@ class _LineScreenState extends ConsumerState<LineScreen>
   /// the tick does not immediately duplicate this request.
   void _locateViewer() {
     setState(() => _panned = false);
-    _mapKey.currentState?.centerOnViewer();
+    // ignore: avoid_dynamic_calls
+    _activeMapState?.centerOnViewer();
     final DateTime now = ref.read(viewerNowProvider)();
     if (_tryAdoptLiveTripFix()) {
       _viewerRefreshAt = now;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
-          _mapKey.currentState?.centerOnViewer();
+          // ignore: avoid_dynamic_calls
+          _activeMapState?.centerOnViewer();
         }
       });
       return;
@@ -626,7 +761,8 @@ class _LineScreenState extends ConsumerState<LineScreen>
     // recenter to a post-frame callback so it reads the rebuilt value.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _mapKey.currentState?.centerOnViewer();
+        // ignore: avoid_dynamic_calls
+        _activeMapState?.centerOnViewer();
       }
     });
   }

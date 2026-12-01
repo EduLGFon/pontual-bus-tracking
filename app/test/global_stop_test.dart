@@ -108,5 +108,64 @@ void main() {
     expect(arrivals.stopId, 'stop-3');
     expect(arrivals.nowS, 0);
     expect(arrivals.items, isEmpty);
+    expect(arrivals.history, isEmpty);
+  });
+
+  test('stop arrivals parse history entries and flag unusable times', () {
+    final StopArrivals arrivals = StopArrivals.fromJson(<String, dynamic>{
+      'id': 'stop-1',
+      'now': 1730000000,
+      'items': <dynamic>[],
+      'hist': <dynamic>[
+        <String, dynamic>{
+          'line': 66,
+          'code': '66-centro-ifes-ufes',
+          'dir': 0,
+          'min': 452,
+          'day': 0,
+          'n': 9,
+          'conf': 'medium',
+          'future': 1,
+        },
+        // Missing minute: kept but invalid so the UI never invents a time.
+        <String, dynamic>{'line': 7, 'code': 'seven', 'dir': 1, 'day': 1},
+        // Out-of-range minute and day: invalid.
+        <String, dynamic>{
+          'line': 8,
+          'code': 'eight',
+          'dir': 0,
+          'min': 1500,
+          'day': 3,
+        },
+        'not-a-map',
+      ],
+    });
+    expect(arrivals.history.length, 3);
+    expect(arrivals.history.first.lineId, 66);
+    expect(arrivals.history.first.code, '66-centro-ifes-ufes');
+    expect(arrivals.history.first.direction, 0);
+    expect(arrivals.history.first.minuteOfDay, 452);
+    expect(arrivals.history.first.dayOffset, 0);
+    expect(arrivals.history.first.sampleCount, 9);
+    expect(arrivals.history.first.confidence, 'medium');
+    expect(arrivals.history.first.isValid, isTrue);
+    expect(arrivals.history[1].minuteOfDay, -1);
+    expect(arrivals.history[1].dayOffset, 1);
+    expect(arrivals.history[1].isValid, isFalse);
+    expect(arrivals.history[2].isValid, isFalse);
+  });
+
+  test('history entries keep contract defaults for absent optional keys', () {
+    final StopArrivalHistory entry = StopArrivalHistory.fromJson(
+      <String, dynamic>{'line': 9, 'min': 1439, 'day': 1},
+    );
+    expect(entry.lineId, 9);
+    expect(entry.code, '');
+    expect(entry.direction, 0);
+    expect(entry.minuteOfDay, 1439);
+    expect(entry.dayOffset, 1);
+    expect(entry.sampleCount, 0);
+    expect(entry.confidence, '');
+    expect(entry.isValid, isTrue);
   });
 }

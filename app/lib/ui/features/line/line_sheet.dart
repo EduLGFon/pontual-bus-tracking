@@ -333,6 +333,7 @@ class _LineSheetState extends ConsumerState<LineSheet> {
     // D30 in-app alert: a saved rule for this line fires while a live
     // bus is on the route. Local only, no push, no server call.
     final List<AlertRuleVM> rules = ref.watch(alertsProvider);
+    final int? personalEtaMin = widget.personal?.lead?.minutes;
     final List<AlertRuleVM> fired = triggeredAlerts(
       rules: rules,
       liveLineKeys: <String>{
@@ -340,6 +341,9 @@ class _LineSheetState extends ConsumerState<LineSheet> {
           widget.staticLine.code,
       },
       now: now,
+      personalEtaMinutes: <String, int?>{
+        widget.staticLine.code: personalEtaMin,
+      },
     );
     if (fired.isNotEmpty) {
       out.add(
@@ -427,6 +431,7 @@ class _LineSheetState extends ConsumerState<LineSheet> {
       passages: arrivals?.passages ?? const <int>[],
       headwayMin: arrivals?.headwayMin,
       scheduledHeadwayMin: scheduledHeadway,
+      headwayP90Min: arrivals?.headwayP90Min,
     );
     if (reliability != null) {
       out.add(ReliabilityCard(reliability: reliability));

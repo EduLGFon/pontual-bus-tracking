@@ -210,6 +210,7 @@ Deno.test("a synthetic trip contributes no aggregates", async () => {
       "insert into learned_stops",
       "insert into learning_dwell_bins",
       "insert into learning_travel_bins",
+      "insert into learning_passage_bins",
       "insert into learned_routes",
     ]
   ) {
@@ -243,6 +244,7 @@ Deno.test("trip below minimum consent never contributes", async () => {
     q.text.includes("insert into learning_route_cells") ||
     q.text.includes("insert into learning_route_edges") ||
     q.text.includes("insert into learning_route_state") ||
+    q.text.includes("insert into learning_passage_bins") ||
     q.text.includes("insert into learned_routes")
   );
   assertEquals(
@@ -474,6 +476,99 @@ Deno.test("a trip crossing midnight buckets each segment by its own timestamp", 
   // The segment is bucketed at the destination arrival (after local midnight).
   assertEquals(travel[0].values[4], 0);
   assertEquals(travel[0].values[5], 4);
+  // Passages use the dwell start, so the first visit stays on Wednesday and
+  // the visit after local midnight moves to Thursday.
+  const passages = queries.filter((q) =>
+    q.text.includes("insert into learning_passage_bins")
+  );
+  assertEquals(
+    passages.map((q) => [q.values[3], q.values[4]]),
+    [[3, 1439], [4, 0]],
+  );
+});
+
+Deno.test("a dwell visit records one passage at its local start minute", async () => {
+  const cfg = testConfig();
+  const { sql, queries } = fakeSql();
+  const clock = { now: 0 };
+  const consumer = consumerFor(cfg, sql, clock);
+  singleDwellTrip(consumer, 8, clock);
+  await consumer.flush();
+
+  const passages = queries.filter((q) =>
+    q.text.includes("insert into learning_passage_bins")
+  );
+  assertEquals(passages.length, 1);
+  // 2_000_000 ms is 1969-12-31 21:33:20 in Sao Paulo.
+  assertEquals(passages[0].values[0], 8);
+  assertEquals(passages[0].values[1], 0);
+  assertEquals(typeof passages[0].values[2], "string");
+  assertEquals(passages[0].values[3], 3);
+  assertEquals(passages[0].values[4], 21 * 60 + 33);
+});
+
+Deno.test("consecutive dwells at one stop count as one passage", async () => {
+  const cfg = testConfig();
+  const { sql, queries } = fakeSql();
+  const clock = { now: 0 };
+  const consumer = consumerFor(cfg, sql, clock);
+  const t0 = 2_000_000;
+  const p = at(0);
+  runTrip(
+    consumer,
+    9,
+    "double-dwell-trip",
+    [
+      { tMs: t0, ...p, speedMps: 0 },
+      { tMs: t0 + 5000, ...p, speedMps: 0 },
+      { tMs: t0 + 10_000, ...p, speedMps: 0 },
+      { tMs: t0 + 15_000, ...at(100), speedMps: 10 },
+      { tMs: t0 + 20_000, ...at(100), speedMps: 10 },
+      { tMs: t0 + 25_000, ...p, speedMps: 0 },
+      { tMs: t0 + 30_000, ...p, speedMps: 0 },
+    ],
+    { consentVersion: 2 },
+    clock,
+  );
+  await consumer.flush();
+
+  // The stop dwelled twice in this trip: two duration bins, but the dedup
+  // visit list keeps a single passage.
+  assertEquals(
+    queries.filter((q) => q.text.includes("insert into learning_dwell_bins"))
+      .length,
+    2,
+  );
+  assertEquals(
+    queries.filter((q) => q.text.includes("insert into learning_passage_bins"))
+      .length,
+    1,
+  );
+});
+
+Deno.test("passage minutes accumulate across trips and read back", async () => {
+  const cfg = testConfig();
+  const { sql, queries } = fakeSql();
+  const clock = { now: 0 };
+  const consumer = consumerFor(cfg, sql, clock);
+  singleDwellTrip(consumer, 10, clock);
+  singleDwellTrip(consumer, 10, clock);
+  await consumer.flush();
+
+  const passages = queries.filter((q) =>
+    q.text.includes("insert into learning_passage_bins")
+  );
+  assertEquals(passages.length, 2);
+  const stopId = passages[0].values[2] as string;
+  const binsByDay = await consumer.passageBins(stopId, [3, 4]);
+  assertEquals(binsByDay.get(3), [{ minute: 21 * 60 + 33, samples: 2 }]);
+  assertEquals(binsByDay.get(4), undefined);
+  const reads = queries.filter((q) =>
+    q.text.includes("select day_of_week, minute_of_day, sample_count")
+  );
+  assertEquals(reads.length, 1);
+  assertEquals(reads[0].values[1], [3, 4]);
+  assert(reads[0].text.includes("= any("));
 });
 
 Deno.test("a short trip keeps its middle dwell despite the trim", async () => {
@@ -767,6 +862,68 @@ Deno.test({
       ` as unknown as Array<{ status: string; sample_trips: number }>;
       assertEquals(routes.length, 1);
       assertEquals(routes[0].sample_trips, 1);
+    } finally {
+      await cleanUp();
+      await sql.end();
+    }
+  },
+});
+
+Deno.test({
+  name: "a DB trip records one passage minute and reads it back",
+  ignore: !TEST_DB,
+  fn: async () => {
+    const sql = openDb(TEST_DB!);
+    const lineId = 990_003;
+    const cleanUp = async () => {
+      await sql`delete from learned_routes where line_id = ${lineId}`;
+      await sql`delete from learning_route_cells where line_id = ${lineId}`;
+      await sql`delete from learning_route_edges where line_id = ${lineId}`;
+      await sql`delete from learning_route_state where line_id = ${lineId}`;
+      // Passage, dwell and segment rows cascade from the stop.
+      await sql`delete from learned_stops where line_id = ${lineId}`;
+    };
+    try {
+      await cleanUp();
+      const clock = { now: 0 };
+      const consumer = consumerFor(testConfig(), sql, clock);
+      singleDwellTrip(consumer, lineId, clock);
+      await consumer.flush();
+
+      const rows = await sql`
+        select p.stop_id, p.day_of_week, p.minute_of_day, p.sample_count
+        from learning_passage_bins p
+        join learned_stops s on s.id = p.stop_id
+        where s.line_id = ${lineId}
+      ` as unknown as Array<{
+        stop_id: string;
+        day_of_week: number;
+        minute_of_day: number;
+        sample_count: number;
+      }>;
+      assertEquals(rows.length, 1);
+      // 2_000_000 ms is 1969-12-31 21:33:20 in Sao Paulo.
+      assertEquals(rows[0].day_of_week, 3);
+      assertEquals(rows[0].minute_of_day, 21 * 60 + 33);
+      assertEquals(rows[0].sample_count, 1);
+      assertEquals(
+        (await consumer.passageBins(rows[0].stop_id, [3, 4])).get(3),
+        [{ minute: 21 * 60 + 33, samples: 1 }],
+      );
+      // One query serves both weekdays in ascending day, then minute order,
+      // regardless of the order the caller passed the days in.
+      await sql`
+        insert into learning_passage_bins
+          (line_id, direction, stop_id, day_of_week, minute_of_day, sample_count)
+        values (${lineId}, 0, ${rows[0].stop_id}, 4, 120, 3)
+      `;
+      assertEquals(
+        await consumer.passageBins(rows[0].stop_id, [4, 3]),
+        new Map([
+          [3, [{ minute: 21 * 60 + 33, samples: 1 }]],
+          [4, [{ minute: 120, samples: 3 }]],
+        ]),
+      );
     } finally {
       await cleanUp();
       await sql.end();
