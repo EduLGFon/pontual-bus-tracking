@@ -39,15 +39,6 @@ class LearnedRoute {
   bool get isValid =>
       !fallback && polyline != null && polyline!.trim().isNotEmpty;
 
-  /// Alias for [isValid].
-  bool get isUsable => isValid;
-
-  /// Alias for [isValid].
-  bool get hasGeometry => isValid;
-
-  /// Whether the learned geometry should be preferred over static data.
-  bool get useLearned => isValid && !isStale();
-
   /// Best-effort parse of [computedAt] into a [DateTime].
   DateTime? get computedAtDate {
     final String? v = computedAt;
@@ -84,18 +75,18 @@ class LearnedRoute {
     return false;
   }
 
-  /// Returns the newer of [a] and [b], preferring valid geometry.
+  /// Returns the preferred of [a] and [b]: valid, non-stale geometry wins
+  /// over stale/fallback geometry; ties break by version, computed time,
+  /// then trip count.
   static LearnedRoute? prefer(LearnedRoute? a, LearnedRoute? b) {
     if (a == null) return b;
     if (b == null) return a;
     if (a.isValid != b.isValid) return a.isValid ? a : b;
+    if (a.isStale() != b.isStale()) return a.isStale() ? b : a;
     if (a.isNewerThan(b)) return a;
     if (b.isNewerThan(a)) return b;
     return a;
   }
-
-  /// Whether callers should fall back to static data for this route.
-  bool get shouldFallbackToStatic => !isValid || isStale();
 
   /// Parses a learned route from JSON. Supports the pinned server shape
   /// ({v, dir, polyline, routes:[{dir,polyline,version,trips}], ...})
