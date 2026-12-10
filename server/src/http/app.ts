@@ -174,6 +174,7 @@ export function buildApp(opts: AppOptions): Hono<Vars> {
         allowedOrigins: opts.allowedOrigins,
         trustCloudflare: opts.trustCloudflare,
         reportsEnabled: opts.reportsEnabled,
+        engine: opts.engine,
         learning: opts.learning,
       }),
     );

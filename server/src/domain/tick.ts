@@ -8,28 +8,20 @@ import { pruneReports } from "./reports.ts";
 import { membersByVehicle, removeVehicle, vehiclesOfLine } from "./store.ts";
 import type { Store } from "./store.ts";
 import type { EngineConfig, EngineEvent } from "./types.ts";
-import { recordTickDuration } from "../observability/metrics.ts";
-
 export interface TickResult {
   changedLines: number[];
 }
 
 /** Run one tick. Returns the lines whose snapshots changed. */
-// Timing is recorded here because the sole caller (jobs.ts) is outside this
-// unit's owned paths and cannot inject a clock; the function remains
-// deterministic in its domain result given `nowMs`.
 export function tick(
   store: Store,
   events: EngineEvent[],
   nowMs: number,
   cfg: EngineConfig,
 ): TickResult {
-  const __start = Date.now();
   if (store.trips.size === 0 && store.vehicles.size === 0) {
     prunePassages(store, nowMs);
-    const __r = { changedLines: pruneReports(store, nowMs) };
-    recordTickDuration(Date.now() - __start);
-    return __r;
+    return { changedLines: pruneReports(store, nowMs) };
   }
   const changed = new Set<number>();
   // Reports expire even when no vehicle is live on the line.
@@ -100,7 +92,5 @@ export function tick(
   }
 
   prunePassages(store, nowMs);
-  const __r2 = { changedLines: [...changed] };
-  recordTickDuration(Date.now() - __start);
-  return __r2;
+  return { changedLines: [...changed] };
 }

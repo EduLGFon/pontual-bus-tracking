@@ -9,6 +9,7 @@ import { loadRuntimeConfig, type RuntimeConfig } from "../config/runtime.ts";
 import { tick } from "../domain/tick.ts";
 import type { Store } from "../state/store.ts";
 import type { EngineConfig, EngineEvent } from "../domain/types.ts";
+import { recordTickDuration } from "../observability/metrics.ts";
 
 export interface JobsDeps {
   sql: Sql;
@@ -39,6 +40,7 @@ export function runTickGuarded(
 ): { ran: boolean; changedLines: number[] } {
   if (guard.running) return { ran: false, changedLines: [] };
   guard.running = true;
+  const startedAtMs = Date.now();
   try {
     const out = tick(store, events, nowMs, engine);
     // Hand events to consumers before draining.
@@ -47,6 +49,7 @@ export function runTickGuarded(
     events.length = 0;
     return { ran: true, changedLines: out.changedLines };
   } finally {
+    recordTickDuration(Date.now() - startedAtMs);
     guard.running = false;
   }
 }
@@ -129,7 +132,8 @@ export async function runDbHealth(sql: Sql): Promise<boolean> {
 /** Start all background jobs. Call stop() on shutdown. */
 export function startJobs(deps: JobsDeps): Jobs {
   const guard = { running: false };
-  const timers: ReturnType<typeof setInterval>[] = [];
+  const timers: Array<ReturnType<typeof setInterval>> = [];
+  let stopped = false;
 
   timers.push(
     setInterval(() => {
@@ -165,7 +169,9 @@ export function startJobs(deps: JobsDeps): Jobs {
   const purgeDelay = Math.max(0, deps.purgeAtMs(nowMs) - nowMs);
   timers.push(
     setTimeout(async () => {
+      if (stopped) return;
       await runScheduledPurges(deps.sql);
+      if (stopped) return;
       timers.push(setInterval(async () => {
         await runScheduledPurges(deps.sql);
       }, 86400 * 1000));
@@ -179,6 +185,7 @@ export function startJobs(deps: JobsDeps): Jobs {
 
   return {
     stop() {
+      stopped = true;
       for (const t of timers) {
         clearInterval(t);
         clearTimeout(t);

@@ -252,6 +252,7 @@ export function applyPing(
       trip.vehicleId = id;
       trip.role = "L";
       recordPassage(store, trip.lineId, nowMs);
+      events.push({ kind: "vehicleUpdated", lineId: trip.lineId });
       return { role: "L", intervalS: cfg.leaderIntervalMovingS };
     } else {
       return { role: "W", intervalS: cfg.waitingIntervalS };

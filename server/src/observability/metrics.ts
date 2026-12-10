@@ -6,8 +6,6 @@ export interface HistogramSnapshot {
   count: number;
 }
 
-export type LatencyHistogramSnapshot = HistogramSnapshot;
-
 export interface MetricsSnapshot {
   startedAt: string;
   uptimeS: number;
@@ -72,26 +70,6 @@ export class Histogram {
     if (this.n < this.cap) this.n += 1;
   }
 
-  observe(value: number): void {
-    this.record(value);
-  }
-
-  add(value: number): void {
-    this.record(value);
-  }
-
-  push(value: number): void {
-    this.record(value);
-  }
-
-  put(value: number): void {
-    this.record(value);
-  }
-
-  update(value: number): void {
-    this.record(value);
-  }
-
   get count(): number {
     return this.n;
   }
@@ -106,33 +84,11 @@ export class Histogram {
       sorted[i] = this.buf[idx];
     }
     sorted.sort((a, b) => a - b);
-    const p50 = nearestRank(sorted, 0.5);
-    const p95 = nearestRank(sorted, 0.95);
-    return { p50, p95, count: this.n };
-  }
-
-  summary(): HistogramSnapshot {
-    return this.snapshot();
-  }
-
-  stats(): HistogramSnapshot {
-    return this.snapshot();
-  }
-
-  percentiles(): HistogramSnapshot {
-    return this.snapshot();
-  }
-
-  value(): HistogramSnapshot {
-    return this.snapshot();
-  }
-
-  toJSON(): HistogramSnapshot {
-    return this.snapshot();
-  }
-
-  compute(): HistogramSnapshot {
-    return this.snapshot();
+    return {
+      p50: nearestRank(sorted, 0.5),
+      p95: nearestRank(sorted, 0.95),
+      count: this.n,
+    };
   }
 }
 

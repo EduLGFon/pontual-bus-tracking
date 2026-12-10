@@ -60,6 +60,16 @@ export function buildTripRoutes(deps: TripDeps): Hono<Vars> {
   const endsPerDevice = new RateLimiter(30, 60 * 1000);
   const cfg = deps.engine;
 
+  function notifyLineChanges(events: EngineEvent[]): void {
+    const changed = new Set<number>();
+    for (const e of events) {
+      if (e.kind === "vehicleRemoved" || e.kind === "vehicleUpdated") {
+        changed.add(e.lineId);
+      }
+    }
+    for (const lineId of changed) deps.onLineChanged(lineId);
+  }
+
   /** Shared preconditions. Returns a response when the call must stop. */
   async function guard(c: Ctx, deviceId: string): Promise<Response | null> {
     // Runtime config is cached (refreshed every 30 s), never re-read
@@ -134,6 +144,7 @@ export function buildTripRoutes(deps: TripDeps): Hono<Vars> {
       }
       return c.json({ e: "bad_request" }, 400);
     }
+    notifyLineChanges(events);
     if (deps.learning) {
       // Learning is best-effort (ARCHITECTURE.md 5.5). Live sharing must still start
       // when learning storage is unavailable, but a failure to establish
@@ -174,7 +185,6 @@ export function buildTripRoutes(deps: TripDeps): Hono<Vars> {
     const parsed = v.safeParse(TripPingBody, body.value);
     if (!parsed.success) return c.json({ e: "bad_request" }, 400);
     const trip = deps.store.trips.get(deviceId);
-    const lineId = trip?.lineId;
     const route = trip ? deps.lines(trip.lineId)?.route ?? null : null;
     const events: EngineEvent[] = [];
     const out = applyPing(
@@ -198,11 +208,7 @@ export function buildTripRoutes(deps: TripDeps): Hono<Vars> {
       jitterS(deps.followerJitterS),
     );
     if (isGone(out)) return c.json({ e: "gone" }, 404);
-    if (
-      lineId !== undefined && events.some((e) => e.kind === "vehicleUpdated")
-    ) {
-      deps.onLineChanged(lineId);
-    }
+    notifyLineChanges(events);
     if (deps.learning) {
       const rt2 = await deps.runtime();
       for (const ev of events) {
@@ -238,6 +244,7 @@ export function buildTripRoutes(deps: TripDeps): Hono<Vars> {
     }
     const evs: EngineEvent[] = [];
     endTrip(deps.store, evs, deviceId);
+    notifyLineChanges(evs);
     if (deps.learning) {
       const rt = await deps.runtime();
       for (const ev of evs) {

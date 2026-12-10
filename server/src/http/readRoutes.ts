@@ -17,7 +17,7 @@ import {
 } from "../domain/stops.ts";
 import type { StopGroup, StopMember } from "../domain/stops.ts";
 import { predictEta } from "../learning/predictor.ts";
-import { defaultEngineConfig } from "../domain/types.ts";
+import type { EngineConfig } from "../domain/types.ts";
 import {
   recordHttp403,
   recordHttp429,
@@ -62,13 +62,14 @@ export interface ReadDeps {
   trustCloudflare: boolean;
   /** Sync switch so WS snapshots stay synchronous. */
   reportsEnabled: () => boolean;
+  engine: EngineConfig;
   /** Optional learning consumer. */
   learning?: import("../learning/consumer.ts").LearningConsumer;
 }
 
 export function buildReadRoutes(deps: ReadDeps): Hono<Vars> {
   const app = new Hono<Vars>();
-  const cfg = defaultEngineConfig();
+  const cfg = deps.engine;
   const vehiclesPerIp = new RateLimiter(120, 60 * 1000);
   const livePerIp = new RateLimiter(60, 60 * 1000);
   const ipOf = (c: { get(n: "clientIp"): string }) => c.get("clientIp");
