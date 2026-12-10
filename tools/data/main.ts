@@ -449,6 +449,7 @@ export async function buildBundle(
     ? routesDir
     : new URL(routesDir, LINES_DIR);
   const routes: Record<string, string> = {};
+  const routePolys = new Map<string, string>();
   const routeFiles = new Set<string>();
   for await (const entry of fs.readDir(resolvedRoutesDir)) {
     if (entry.isFile && entry.name.endsWith(".geojson")) {
@@ -475,6 +476,14 @@ export async function buildBundle(
       );
     }
     const poly = encodePolyline(points, 5);
+    if (code.endsWith("-return")) {
+      const goPoly = routePolys.get(baseCode);
+      if (goPoly !== undefined && goPoly === poly) {
+        throw new Error(
+          `route ${code} is not direction-separated from ${baseCode}`,
+        );
+      }
+    }
     if (new TextEncoder().encode(poly).length > 8 * 1024) {
       throw new Error(`route ${code} polyline exceeds 8 KB`);
     }
@@ -484,6 +493,7 @@ export async function buildBundle(
       new URL(`routes/${outName}`, BUILD_DIR),
       JSON.stringify({ code, polyline: poly }),
     );
+    routePolys.set(code, poly);
     routes[code] = `routes/${outName}`;
   }
 
@@ -494,8 +504,12 @@ export async function buildBundle(
     await fs.writeTextFile(new URL(stopsName, BUILD_DIR), stopsText);
   }
 
+  const routesDigest = await sha12(
+    JSON.stringify(Object.entries(routes).sort()),
+  );
+  const dataVersion = await sha12(`${linesHash}\n${routesDigest}`);
   const manifest = {
-    data_version: linesHash,
+    data_version: dataVersion,
     lines: linesName,
     routes,
     stops: stopsName,
