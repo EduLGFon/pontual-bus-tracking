@@ -77,19 +77,11 @@ bool isPastMinute(DateTime at, DateTime now) {
 /// A departure at the current minute counts as now: after that minute it
 /// is past and never shown as next. Never persist the result.
 String? nextDeparture(List<String> times, int nowMinutes) {
-  String? best;
-  int bestMinutes = 0;
-  for (final String t in times) {
-    final int minutes = minutesOf(t);
-    if (minutes < nowMinutes) {
-      continue;
-    }
-    if (best == null || minutes < bestMinutes) {
-      best = t;
-      bestMinutes = minutes;
-    }
-  }
-  return best;
+  final List<String> eligible = <String>[
+    for (final String t in times)
+      if (minutesOf(t) >= nowMinutes) t,
+  ];
+  return earliestTime(eligible);
 }
 
 /// Minutes from [nowMinutes] until an HH:mm departure.

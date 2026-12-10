@@ -34,8 +34,6 @@ class LearnedRoute {
   /// Whether the payload falls back to static data.
   final bool fallback;
 
-  /// Parses a learned route from JSON. Tolerant of old single-direction
-  /// payloads and of several both-directions shapes.
   /// Parses a learned route from JSON. Supports the pinned server shape
   /// ({v, dir, polyline, routes:[{dir,polyline,version,trips}], ...})
   /// and the legacy single-direction payload (no routes key).
