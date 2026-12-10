@@ -274,8 +274,10 @@ function walkFrom(
       const turn = angleChange(incoming!, bearing(acc, current, e.to));
       return turn <= (Math.PI / 2);
     });
-    const pool = directed.length > 0 ? directed : candidates;
-    if (pool.length === 0) break;
+    // Never fall back to opposite-direction edges: if no forward-consistent
+    // edge exists, stop the walk rather than reverse the corridor.
+    if (directed.length === 0) break;
+    const pool = directed;
     pool.sort((a, b) => compareEdges(acc, current, incoming, a, b));
     const next = pool[0];
     used.add(`${current}>${next.to}`);
