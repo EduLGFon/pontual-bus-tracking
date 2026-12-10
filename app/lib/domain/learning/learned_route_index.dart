@@ -59,7 +59,11 @@ class LearnedRouteEntry {
   /// Best-effort parse of [computedAt].
   DateTime? get computedAtDate {
     if (computedAt == null || computedAt!.isEmpty) return null;
-    try { return DateTime.parse(computedAt!); } on FormatException { return null; }
+    try {
+      return DateTime.parse(computedAt!);
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Whether this entry is stale relative to [now].
@@ -89,9 +93,8 @@ class LearnedRouteEntry {
         : decodePolyline(polyline);
     final List<dynamic> rawStops =
         (json['stops'] as List<dynamic>?) ?? const <dynamic>[];
-    final int version = (json['version'] as num?)?.toInt() ??
-        (json['v'] as num?)?.toInt() ??
-        0;
+    final int version =
+        (json['version'] as num?)?.toInt() ?? (json['v'] as num?)?.toInt() ?? 0;
     final String? computedAt = json['computed_at'] as String?;
     final bool fallback = json['fallback'] as bool? ?? false;
     return LearnedRouteEntry(
@@ -130,7 +133,11 @@ class LearnedRoutesIndex {
     for (final LearnedRouteEntry e in entries) {
       if (e.lineId != lineId) continue;
       if (direction != null && e.direction != direction) continue;
-      if (best == null || e.isNewerThan(best)) best = e;
+      if (best == null) {
+        best = e;
+      } else if (_betterEntry(e, best)) {
+        best = e;
+      }
     }
     return best;
   }
@@ -142,7 +149,7 @@ class LearnedRoutesIndex {
     for (final LearnedRouteEntry e in entries) {
       final String key = '${e.lineId}:${e.direction}';
       final LearnedRouteEntry? cur = byKey[key];
-      if (cur == null || e.isNewerThan(cur)) byKey[key] = e;
+      if (cur == null || _betterEntry(e, cur)) byKey[key] = e;
     }
     return LearnedRoutesIndex(byKey.values.toList(growable: false));
   }
@@ -166,4 +173,15 @@ class LearnedRoutesIndex {
   static const LearnedRoutesIndex empty = LearnedRoutesIndex(
     <LearnedRouteEntry>[],
   );
+}
+
+/// Whether [candidate] should replace [current] when selecting the newest
+/// valid geometry. Valid, non-stale entries always win over stale/fallback
+/// ones; ties break by version, computed time, then trip count.
+bool _betterEntry(LearnedRouteEntry candidate, LearnedRouteEntry current) {
+  if (candidate.isValid != current.isValid) return candidate.isValid;
+  if (candidate.isStale() != current.isStale()) {
+    return !candidate.isStale();
+  }
+  return candidate.isNewerThan(current);
 }

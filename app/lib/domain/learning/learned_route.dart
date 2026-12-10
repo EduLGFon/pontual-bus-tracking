@@ -36,7 +36,8 @@ class LearnedRoute {
 
   /// True when this route carries usable learned geometry (not a fallback
   /// and with a non-empty polyline).
-  bool get isValid => !fallback && polyline != null && polyline!.trim().isNotEmpty;
+  bool get isValid =>
+      !fallback && polyline != null && polyline!.trim().isNotEmpty;
 
   /// Alias for [isValid].
   bool get isUsable => isValid;
@@ -68,8 +69,10 @@ class LearnedRoute {
   }
 
   /// Whether this route is fresh (not stale).
-  bool isFresh({DateTime? now, Duration maxAge = const Duration(minutes: 15)}) =>
-      !isStale(now: now, maxAge: maxAge);
+  bool isFresh({
+    DateTime? now,
+    Duration maxAge = const Duration(minutes: 15),
+  }) => !isStale(now: now, maxAge: maxAge);
 
   /// Whether this route is strictly newer than [other].
   bool isNewerThan(LearnedRoute other) {

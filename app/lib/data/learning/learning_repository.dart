@@ -24,15 +24,26 @@ class LearningRepository {
   /// Base URL provider.
   final LearningBaseUrlProvider baseUrl;
 
+  int _cacheNonce = 0;
+
+  /// Clears any cached learning state so subsequent fetches bypass caches.
+  void invalidateCache() {
+    _cacheNonce++;
+  }
+
+  String _cacheSuffix(bool forceRefresh) {
+    if (!forceRefresh && _cacheNonce == 0) return '';
+    return '?_=${_cacheNonce}_${DateTime.now().millisecondsSinceEpoch}';
+  }
+
   /// Fetches the learned route for [lineId].
   Future<Result<LearnedRoute?>> fetchLearnedRoute(
     int lineId, {
     bool forceRefresh = false,
   }) async {
     try {
-      final String url = forceRefresh
-          ? '${baseUrl()}/v1/lines/$lineId/learned-route?_=${DateTime.now().millisecondsSinceEpoch}'
-          : '${baseUrl()}/v1/lines/$lineId/learned-route';
+      final String url =
+          '${baseUrl()}/v1/lines/$lineId/learned-route${_cacheSuffix(forceRefresh)}';
       final http.Response res = await client
           .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
@@ -58,9 +69,8 @@ class LearningRepository {
     bool forceRefresh = false,
   }) async {
     try {
-      final String url = forceRefresh
-          ? '${baseUrl()}/v1/lines/$lineId/stops?_=${DateTime.now().millisecondsSinceEpoch}'
-          : '${baseUrl()}/v1/lines/$lineId/stops';
+      final String url =
+          '${baseUrl()}/v1/lines/$lineId/stops${_cacheSuffix(forceRefresh)}';
       final http.Response res = await client
           .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
@@ -86,9 +96,8 @@ class LearningRepository {
     bool forceRefresh = false,
   }) async {
     try {
-      final String url = forceRefresh
-          ? '${baseUrl()}/v1/learned-routes?_=${DateTime.now().millisecondsSinceEpoch}'
-          : '${baseUrl()}/v1/learned-routes';
+      final String url =
+          '${baseUrl()}/v1/learned-routes${_cacheSuffix(forceRefresh)}';
       final http.Response res = await client
           .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
@@ -195,11 +204,4 @@ class LearningRepository {
       return Err<EtaResult?>(NetworkFailure(e.toString()));
     }
   }
-
-  /// Clears any client-side cached learning state. The repository itself is
-  /// stateless; callers (Riverpod providers) must invalidate their providers
-  /// to force a fresh fetch. This method exists for a uniform invalidation
-  /// API and is safe to call repeatedly.
-  void invalidateCache() {}
 }
-
