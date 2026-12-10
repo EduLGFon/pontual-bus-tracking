@@ -62,7 +62,9 @@ export class LearningConsumer {
   // Serialized async work for finalized trips. Contributions and route
   // publications run off the request path but in trip-end order. The queue
   // is in memory only: if the process dies before a queued task runs, that
-  // trip's contribution is lost. No raw trip data is persisted for replay.
+  // trip's contribution is lost (no durable DB queue without a migration,
+  // which is out of scope). Each task is retried once; flush() drains the
+  // queue and stale-route republish catches up route publications.
   private queue: Promise<void> = Promise.resolve();
 
   constructor(private deps: ConsumerDeps) {
@@ -327,10 +329,24 @@ export class LearningConsumer {
   }
 
   private enqueue(task: () => Promise<void>): void {
-    this.queue = this.queue.then(task).catch((e) => {
-      Log.warn("learning contribution failed", {
-        err: String(e).slice(0, 200),
-      });
+    this.queue = this.queue.then(async () => {
+      try {
+        await task();
+      } catch (e) {
+        Log.warn("learning contribution failed, retrying once", {
+          err: String(e).slice(0, 200),
+        });
+        try {
+          await task();
+        } catch (e2) {
+          // Lost after retry. Durable cross-process replay would require a DB
+          // migration-backed queue (forbidden). The trip's in-memory work is
+          // gone; next flush republishes stale routes from persisted state.
+          Log.warn("learning contribution lost after retry", {
+            err: String(e2).slice(0, 200),
+          });
+        }
+      }
     });
   }
 
@@ -932,15 +948,23 @@ export class LearningConsumer {
     const [a, b] = accs;
     const sa = coverageScore(a, pts);
     const sb = coverageScore(b, pts);
-    if (sa !== sb) return sa > sb ? a.direction : b.direction;
-    if (sa !== 0) return 0;
     const tripBearing = bearingRad(pts[0], pts[pts.length - 1]);
     const ba = this.accBearing(a);
     const bb = this.accBearing(b);
-    if (ba === null || bb === null) return 0;
-    return angleDiff(tripBearing, ba) <= angleDiff(tripBearing, bb)
-      ? a.direction
-      : b.direction;
+    // Bearing-first when known: opposite-direction trips on the same road share
+    // corridor cells, so coverage alone can merge them into the wrong direction.
+    if (ba !== null && bb !== null) {
+      const da = angleDiff(tripBearing, ba);
+      const db = angleDiff(tripBearing, bb);
+      if (Math.abs(da - db) > Math.PI / 9) {
+        return da <= db ? a.direction : b.direction;
+      }
+      if (sa !== sb) return sa > sb ? a.direction : b.direction;
+      return da <= db ? a.direction : b.direction;
+    }
+    if (sa !== sb) return sa > sb ? a.direction : b.direction;
+    // No bearing info and equal coverage: stable default, never merge by guess.
+    return a.direction;
   }
 
   private accBearing(acc: CorridorAcc): number | null {
@@ -1137,9 +1161,12 @@ export class LearningConsumer {
   /**
    * Active route for a line; more sample trips wins, then newer version,
    * then lower direction so equal-trip directions resolve deterministically.
+   * When preferredDirection is given, that direction is returned when active
+   * (direction-consistent geometry), otherwise falls back to best overall.
    */
   async learnedRouteForLine(
     lineId: number,
+    preferredDirection?: number,
   ): Promise<
     | {
       dir: number;
@@ -1150,6 +1177,34 @@ export class LearningConsumer {
     }
     | null
   > {
+    if (preferredDirection !== undefined) {
+      const preferred = await this.deps.sql`
+        select direction, version, polyline, sample_trips, computed_at
+        from learned_routes
+        where line_id = ${lineId} and status = 'active'
+          and direction = ${preferredDirection}
+        order by sample_trips desc, version desc
+        limit 1
+      `;
+      const p = (preferred as unknown as Array<
+        {
+          direction: number;
+          version: number;
+          polyline: string;
+          sample_trips: number;
+          computed_at: string;
+        }
+      >)[0];
+      if (p) {
+        return {
+          dir: p.direction,
+          polyline: p.polyline,
+          version: p.version,
+          trips: p.sample_trips,
+          computedAt: p.computed_at,
+        };
+      }
+    }
     const rows = await this.deps.sql`
       select direction, version, polyline, sample_trips, computed_at
       from learned_routes

@@ -102,6 +102,46 @@ function snapAlongM(
   return bestAlongM;
 }
 
+function bearingDeg(a: Pt, b: Pt): number {
+  const cosLat = Math.cos((((a.lat + b.lat) / 2) * Math.PI) / 180);
+  const dx = (b.lng - a.lng) * cosLat;
+  const dy = b.lat - a.lat;
+  return ((Math.atan2(dx, dy) * 180) / Math.PI + 360) % 360;
+}
+
+function headingDiffDeg(a: number, b: number): number {
+  const diff = Math.abs(a - b) % 360;
+  return diff > 180 ? 360 - diff : diff;
+}
+
+/** Bearing of the route segment nearest to the vehicle, if any. */
+function nearestSegmentBearing(
+  lat: number,
+  lng: number,
+  geo: RouteGeometry,
+): number | null {
+  let bestBearing: number | null = null;
+  let bestM = Infinity;
+  for (let i = 0; i + 1 < geo.pts.length; i++) {
+    const a = geo.pts[i];
+    const b = geo.pts[i + 1];
+    const kx = 111320 * Math.cos(((a.lat + b.lat) / 2 * Math.PI) / 180);
+    const px = (lng - a.lng) * kx;
+    const py = (lat - a.lat) * 111320;
+    const bx = (b.lng - a.lng) * kx;
+    const by = (b.lat - a.lat) * 111320;
+    const len2 = bx * bx + by * by;
+    let t = len2 === 0 ? 0 : (px * bx + py * by) / len2;
+    t = Math.max(0, Math.min(1, t));
+    const d = Math.hypot(px - t * bx, py - t * by);
+    if (d < bestM) {
+      bestM = d;
+      bestBearing = bearingDeg(a, b);
+    }
+  }
+  return bestBearing;
+}
+
 /**
  * Current pace is only trustworthy while the bus is moving. A stopped bus
  * reports a near-zero pace, which must not turn a short leg into a crawl.
@@ -151,6 +191,7 @@ export async function predictEta(
   stops: Array<{ id: string; lat: number; lng: number }>,
   routePts: Array<{ lat: number; lng: number }>,
   nowMs: number,
+  vehicleHeadingDeg?: number | null,
 ): Promise<EtaResult> {
   const now = Number.isFinite(nowMs) ? nowMs : 0;
   const hb = hourBucket(now);
@@ -168,6 +209,24 @@ export async function predictEta(
       sampleCount: 0,
       method: "fallback_distance",
     };
+  }
+
+  // Direction-consistency guard: if vehicle heading is known and clearly
+  // opposite to the route geometry, do not serve a merged/wrong-direction ETA.
+  if (vehicleHeadingDeg !== null && vehicleHeadingDeg !== undefined) {
+    const segBearing = nearestSegmentBearing(vehicleLat, vehicleLng, geo);
+    if (
+      segBearing !== null && headingDiffDeg(vehicleHeadingDeg, segBearing) > 120
+    ) {
+      return target
+        ? fallbackDistance(config, vehicleLat, vehicleLng, target)
+        : {
+          etaS: 0,
+          confidence: "low",
+          sampleCount: 0,
+          method: "direction_mismatch",
+        };
+    }
   }
 
   const vehicleAlongM = snapAlongM(vehicleLat, vehicleLng, geo);

@@ -20,6 +20,8 @@ export interface PassageBin {
   minute: number;
   /** Observed passes in this minute bin. */
   samples: number;
+  /** Optional direction tag; when set, callers must not mix directions. */
+  direction?: number;
 }
 
 export interface PassageCluster {
@@ -34,6 +36,8 @@ export interface TypicalPassage {
   dayOffset: 0 | 1;
   samples: number;
   confidence: "high" | "medium" | "low";
+  /** Direction the bins belong to, when provided by caller. */
+  direction?: number;
 }
 
 /** Sao Paulo weekday with 0 = Sunday, matching `day_of_week` in the DB. */
@@ -67,12 +71,18 @@ export function passageConfidence(
 export function clusterPassages(
   bins: readonly PassageBin[],
   windowMin = PASSAGE_CLUSTER_WINDOW_MIN,
+  direction?: number,
 ): PassageCluster[] {
   const byMinute = new Map<number, number>();
   for (const b of bins ?? []) {
     if (!b || !Number.isFinite(b.minute) || !Number.isFinite(b.samples)) {
       continue;
     }
+    // Direction-aware guard: never merge bins from a different direction.
+    if (
+      direction !== undefined && b.direction !== undefined &&
+      b.direction !== direction
+    ) continue;
     const minute = Math.trunc(b.minute);
     if (minute < 0 || minute >= MINUTES_PER_DAY || b.samples <= 0) continue;
     byMinute.set(minute, (byMinute.get(minute) ?? 0) + b.samples);
@@ -123,13 +133,14 @@ export function nextTypicalPassage(
   tomorrowBins: readonly PassageBin[],
   nowMinute: number,
   windowMin = PASSAGE_CLUSTER_WINDOW_MIN,
+  direction?: number,
 ): TypicalPassage | null {
   if (!Number.isFinite(nowMinute)) return null;
   const now = Math.min(
     MINUTES_PER_DAY - 1,
     Math.max(0, Math.floor(nowMinute)),
   );
-  const today = typicalClusters(todayBins, windowMin);
+  const today = typicalClusters(todayBins, windowMin, direction);
   const later = today.find((c) => c.minute > now);
   if (later) {
     return {
@@ -137,11 +148,12 @@ export function nextTypicalPassage(
       dayOffset: 0,
       samples: later.samples,
       confidence: passageConfidence(later.samples),
+      ...(direction !== undefined ? { direction } : {}),
     };
   }
   // Nothing remains today: the first typical passage tomorrow comes from
   // tomorrow's weekday histogram, never from today's leftover clusters.
-  const tomorrow = typicalClusters(tomorrowBins, windowMin);
+  const tomorrow = typicalClusters(tomorrowBins, windowMin, direction);
   if (tomorrow.length === 0) return null;
   const first = tomorrow[0];
   return {
@@ -149,13 +161,15 @@ export function nextTypicalPassage(
     dayOffset: 1,
     samples: first.samples,
     confidence: passageConfidence(first.samples),
+    ...(direction !== undefined ? { direction } : {}),
   };
 }
 
 function typicalClusters(
   bins: readonly PassageBin[],
   windowMin: number,
+  direction?: number,
 ): PassageCluster[] {
-  return clusterPassages(bins, windowMin)
+  return clusterPassages(bins, windowMin, direction)
     .filter((c) => c.samples >= PASSAGE_MIN_SAMPLES);
 }

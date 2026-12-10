@@ -14,7 +14,9 @@ export const REPORT_REF_LAT = -18.7;
 const LAT_STEP = REPORT_CELL_M / 111320;
 const LNG_STEP = REPORT_CELL_M /
   (111320 * Math.cos((REPORT_REF_LAT * Math.PI) / 180));
-const AREA_ID = /^g(\d{1,6})_(\d{1,7})$/;
+// Direction suffix (:d0/:d1) is optional for backward compat; when present it
+// separates opposite directions so close routes do not merge report areas.
+const AREA_ID = /^g(\d{1,6})_(\d{1,7})(?::d([01]))?$/;
 
 /** Approximate center of one cell. */
 export interface AreaCenter {
@@ -27,6 +29,22 @@ export function areaIdOf(lat: number, lng: number): string {
   const latIdx = Math.floor((lat + 90) / LAT_STEP);
   const lngIdx = Math.floor((lng + 180) / LNG_STEP);
   return `g${latIdx}_${lngIdx}`;
+}
+
+/** Direction-aware area id. Same grid, separated by route direction. */
+export function directionalAreaIdOf(
+  lat: number,
+  lng: number,
+  direction: number,
+): string {
+  const dir = direction === 0 ? 0 : 1;
+  return `${areaIdOf(lat, lng)}:d${dir}`;
+}
+
+export function areaDirection(areaId: string): number | null {
+  const match = AREA_ID.exec(areaId);
+  if (!match || match[3] === undefined) return null;
+  return Number(match[3]);
 }
 
 /** Decodes a cell id to its approximate center, or null when malformed. */
@@ -44,7 +62,7 @@ export function areaCenter(areaId: string): AreaCenter | null {
   };
 }
 
-/** True when [areaId] is a well-formed grid cell. */
+/** True when [areaId] is a well-formed grid cell (optional direction). */
 export function isValidAreaId(areaId: string): boolean {
   return AREA_ID.test(areaId);
 }
