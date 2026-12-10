@@ -60,17 +60,6 @@ double _pointToSegmentM(
   return math.sqrt(dx * dx + dy * dy);
 }
 
-/// Minimum distance in meters from [point] to any of [stops].
-double minDistanceToStopsM(LatLng point, List<LatLng> stops) {
-  if (stops.isEmpty) return double.infinity;
-  double best = double.infinity;
-  for (final LatLng s in stops) {
-    final double d = distM(point.lat, point.lng, s.lat, s.lng);
-    if (d < best) best = d;
-  }
-  return best;
-}
-
 /// Whether a line entry passes near a place point. No allocation on
 /// the route hit path; the stop scan reads learned stops directly.
 bool linePassesNear({

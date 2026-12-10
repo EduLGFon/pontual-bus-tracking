@@ -87,7 +87,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
     _cancelled = false;
     final Directory? dir = await _resolveDirectory();
     if (dir == null) {
-      emit(_error('Map storage unavailable'));
+      emit(_error('Armazenamento do mapa indisponível.'));
       return;
     }
     final File finalFile = File(_filePath(dir));
@@ -121,7 +121,7 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
   Future<OfflinePackState> delete() async {
     cancel();
     final Directory? dir = await _resolveDirectory();
-    if (dir == null) return _error('Map storage unavailable');
+    if (dir == null) return _error('Armazenamento do mapa indisponível.');
     final File finalFile = File(_filePath(dir));
     final File part = File('${finalFile.path}.part');
     try {
@@ -195,12 +195,12 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       if (!retried416) {
         return _open(0, emit, part: part, retried416: true);
       }
-      emit(_error('Download failed (HTTP 416)'));
+      emit(_error('Falha no download (HTTP 416).'));
       return null;
     }
     if (response.statusCode != 200 && response.statusCode != 206) {
       await response.stream.drain<void>();
-      emit(_error('Download failed (HTTP ${response.statusCode})'));
+      emit(_error('Falha no download (HTTP ${response.statusCode}).'));
       return null;
     }
     // A 200 ignores our Range: discard the partial bytes and start over.
@@ -220,8 +220,8 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       }
       emit(
         _error(
-          'Arquivo do servidor desatualizado (host file outdated, mismatch): '
-          '$total/$expectedBytes bytes',
+          'Arquivo do servidor desatualizado '
+          '($total/$expectedBytes bytes).',
         ),
       );
       return null;
@@ -315,11 +315,11 @@ class NativeOfflinePackBackend implements OfflinePackBackend {
       return;
     }
     if (size != expectedBytes) {
-      emit(_error('Archive size mismatch: $size/$expectedBytes bytes'));
+      emit(_error('Tamanho do arquivo inválido (mismatch: $size/$expectedBytes bytes).'));
       return;
     }
     if (!_hasMagic(part)) {
-      emit(_error('Invalid PMTiles archive'));
+      emit(_error('Arquivo PMTiles inválido.'));
       return;
     }
     try {

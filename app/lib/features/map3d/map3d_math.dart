@@ -37,12 +37,6 @@ double map3dStopHitRadiusM(double lat, double zoom) {
 
 bool map3dStopTapEnabled(double zoom) => zoom >= stopTapMinZoom;
 
-// Aliases for compatibility with alternate naming.
-const int map3dMarkerCap = map3dMaxMarkers;
-const int map3dChevronCap = map3dMaxRouteArrows;
-double stopHitRadiusM(double lat, double zoom) =>
-    map3dStopHitRadiusM(lat, zoom);
-
 bool map3dTiltVisible(bool dataSaver) => !dataSaver;
 
 double map3dTiltTarget(bool tilted, bool dataSaver) {
@@ -56,6 +50,13 @@ bool map3dUsesJump(bool disableAnimations) => disableAnimations;
 
 bool map3dShouldReportFailure(bool alreadyReported) => !alreadyReported;
 
+// Aliases kept for test/API compatibility.
+const int map3dMarkerCap = map3dMaxMarkers;
+const int map3dChevronCap = map3dMaxRouteArrows;
+
+bool canInitialFit({required bool hasActiveMap}) => hasActiveMap;
+
+
 bool shouldLateVehicleRefit({
   required bool didInitialFit,
   required bool initialFitHadVehicles,
@@ -68,5 +69,3 @@ bool shouldLateVehicleRefit({
     !panned &&
     hasActiveMap &&
     hasVehicles;
-
-bool canInitialFit({required bool hasActiveMap}) => hasActiveMap;
