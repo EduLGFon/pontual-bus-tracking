@@ -11,6 +11,7 @@ import 'package:pontual/app/providers.dart';
 import 'package:pontual/data/realtime/vehicle_repository.dart';
 import 'package:pontual/data/static_data/static_data.dart';
 import 'package:pontual/domain/learning/global_stop.dart';
+import 'package:pontual/domain/learning/learned_route.dart';
 import 'package:pontual/features/trip/location_service.dart';
 import 'package:pontual/ui/adapters/lines_adapter.dart';
 import 'package:pontual/ui/adapters/reports_adapter.dart';
@@ -38,6 +39,7 @@ import 'package:pontual/ui/features/line/line_sheet_geometry.dart';
 import 'package:pontual/ui/features/line/my_stop_location.dart';
 import 'package:pontual/ui/features/line/personal_arrival_providers.dart';
 import 'package:pontual/ui/features/line/personal_stop_match.dart';
+import 'package:pontual/ui/features/line/route_polyline_selection.dart';
 import 'package:pontual/ui/features/line/viewer_location.dart';
 import 'package:pontual/ui/models/report_vm.dart';
 import 'package:pontual/ui/models/vehicle_vm.dart';
@@ -410,9 +412,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
     final String code = _staticLine?.code ?? '';
     final int? lineId = _staticLine?.id;
     final ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}) decoded =
-        (code.isEmpty || lineId == null)
-        ? (go: const <latlong2.LatLng>[], back: const <latlong2.LatLng>[])
-        : ref.watch(decodedRouteProvider((lineId: lineId, code: code)));
+        _resolveRoutePolylines(lineId: lineId, code: code);
     final List<latlong2.LatLng> routePoints = decoded.go;
     final List<latlong2.LatLng> returnRoutePoints = decoded.back;
     final GlobalStop? personalGlobal = matchPersonalStop(
@@ -485,6 +485,17 @@ class _LineScreenState extends ConsumerState<LineScreen>
     return map;
   }
 
+  ({List<latlong2.LatLng> go, List<latlong2.LatLng> back})
+  _resolveRoutePolylines({required int? lineId, required String code}) {
+    if (code.isEmpty || lineId == null) {
+      return (go: const <latlong2.LatLng>[], back: const <latlong2.LatLng>[]);
+    }
+    final LearnedRoute? learned = ref.watch(learnedRouteProvider(lineId)).value;
+    final List<latlong2.LatLng> staticGo =
+        ref.watch(routeProvider(code)).value ?? const <latlong2.LatLng>[];
+    return selectRoutePolylines(learned: learned, staticGo: staticGo);
+  }
+
   Widget _buildLineMap(
     List<VehicleVM> vehicles,
     PersonalArrivalVM? personal,
@@ -498,9 +509,7 @@ class _LineScreenState extends ConsumerState<LineScreen>
     final String code = _staticLine?.code ?? '';
     final int? lineId = _staticLine?.id;
     final ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}) decoded =
-        (code.isEmpty || lineId == null)
-        ? (go: const <latlong2.LatLng>[], back: const <latlong2.LatLng>[])
-        : ref.watch(decodedRouteProvider((lineId: lineId, code: code)));
+        _resolveRoutePolylines(lineId: lineId, code: code);
     final List<latlong2.LatLng> routePoints = decoded.go;
     final List<latlong2.LatLng> returnRoutePoints = decoded.back;
     // The personal stop is a learned stop of this line: the global stop
