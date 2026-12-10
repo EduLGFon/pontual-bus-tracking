@@ -270,9 +270,14 @@ function walkFrom(
   while (true) {
     const edges = adjacency.get(current) ?? [];
     const candidates = edges.filter((e) => !used.has(`${current}>${e.to}`));
-    if (candidates.length === 0) break;
-    candidates.sort((a, b) => compareEdges(acc, current, incoming, a, b));
-    const next = candidates[0];
+    const directed = incoming === null ? candidates : candidates.filter((e) => {
+      const turn = angleChange(incoming!, bearing(acc, current, e.to));
+      return turn <= (Math.PI / 2);
+    });
+    const pool = directed.length > 0 ? directed : candidates;
+    if (pool.length === 0) break;
+    pool.sort((a, b) => compareEdges(acc, current, incoming, a, b));
+    const next = pool[0];
     used.add(`${current}>${next.to}`);
     weight += next.weight;
     incoming = bearing(acc, current, next.to);
@@ -333,7 +338,17 @@ export function buildChain(
   if (fallbackToAll && best.cells.length > 1) {
     const first = best.cells[0];
     const last = best.cells[best.cells.length - 1];
-    if (last !== first && cellsAdjacent(last, first)) {
+    // Only close a loop when the closing step does not reverse direction.
+    let closeOk = last !== first && cellsAdjacent(last, first);
+    if (closeOk && best.cells.length >= 2) {
+      const prev = best.cells[best.cells.length - 2];
+      const turn = angleChange(
+        bearing(acc, prev, last),
+        bearing(acc, last, first),
+      );
+      if (turn > Math.PI / 2) closeOk = false;
+    }
+    if (closeOk) {
       best.cells.push(first);
     }
   }
