@@ -47,12 +47,6 @@ class DiagnosticsUploader {
     _inFlight = false;
   }
 
-  /// Resets the SharedPreferences provider after tests.
-  @visibleForTesting
-  static void resetPrefsProviderForTest() {
-    resetForTest();
-  }
-
   /// SharedPreferences key for a persisted crash payload.
   static const String crashKey = 'diag_crash_v1';
 

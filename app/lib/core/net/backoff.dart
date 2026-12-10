@@ -25,7 +25,4 @@ class Backoff {
     final int total = step + jitter;
     return Duration(seconds: total < 0 ? 0 : total);
   }
-
-  /// Resets any state. Stateless implementation kept for API symmetry.
-  void reset() {}
 }
