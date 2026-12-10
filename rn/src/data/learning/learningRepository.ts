@@ -10,7 +10,7 @@ import type { EtaResult } from "../../domain/learning/etaEstimate";
 
 const TIMEOUT_MS = 8000;
 
-async function getJson(url: string): Promise<{ status: number; body: any }> {
+async function getJson(url: string): Promise<{ status: number; body: unknown }> {
   const ctrl = new AbortController();
   const to = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
   try {
@@ -25,7 +25,9 @@ async function getJson(url: string): Promise<{ status: number; body: any }> {
 export const learningRepo = {
   async fetchLearnedRoute(lineId: number): Promise<LearnedRoute | null> {
     try {
-      const { status, body } = await getJson(`${API_BASE_URL}/v1/lines/${lineId}/learned-route`);
+      const { status, body } = await getJson(
+        `${API_BASE_URL}/v1/lines/${lineId}/learned-route`,
+      );
       if (status === 404) return null;
       if (status !== 200 || !body) return null;
       return learnedRouteFromJson(body as Record<string, unknown>);
@@ -55,7 +57,9 @@ export const learningRepo = {
   async fetchEta(lineId: number, stopId: string): Promise<EtaResult | null> {
     try {
       const params = new URLSearchParams({ stop: stopId });
-      const { status, body } = await getJson(`${API_BASE_URL}/v1/lines/${lineId}/eta?${params}`);
+      const { status, body } = await getJson(
+        `${API_BASE_URL}/v1/lines/${lineId}/eta?${params}`,
+      );
       if (status === 404) return null;
       if (status !== 200 || !body) return null;
       return etaResultFromJson(body as Record<string, unknown>);
@@ -63,18 +67,4 @@ export const learningRepo = {
       return null;
     }
   },
-  async allLearnedRoutes(bbox?: string): Promise<LearnedRoutesIndex> {
-    const url = bbox
-      ? `${API_BASE_URL}/v1/learned-routes?bbox=${encodeURIComponent(bbox)}`
-      : `${API_BASE_URL}/v1/learned-routes`;
-    try {
-      const { status, body } = await getJson(url);
-      if (status !== 200 || !body) return LearnedRoutesIndex.empty;
-      return LearnedRoutesIndex.fromJson(body as Record<string, unknown>);
-    } catch {
-      return LearnedRoutesIndex.empty;
-    }
-  },
 };
-
-export const learningRepository = learningRepo;

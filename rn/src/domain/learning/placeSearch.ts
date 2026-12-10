@@ -17,22 +17,19 @@ export interface PlaceHit {
   distance: number;
 }
 
-function normalize(input: string): string {
-  return normalizeForSearch(input);
-}
-
 export function searchPlaces(opts: {
   query: string;
   places: Place[];
   index: LearnedRoutesIndex;
   lines: LineRef[];
 }): PlaceHit[] {
-  const q = normalize(opts.query);
+  const q = normalizeForSearch(opts.query);
   if (q === "") return [];
   const matchedPlaces = opts.places.filter((p) => {
-    const fields = [p.name, ...p.aliases].map(normalize);
+    const fields = [p.name, ...p.aliases].map(normalizeForSearch);
     const tokens = q.split(" ").filter(Boolean);
-    const allTokens = tokens.length > 0 && tokens.every((t) => fields.some((f) => f.includes(t)));
+    const allTokens =
+      tokens.length > 0 && tokens.every((t) => fields.some((f) => f.includes(t)));
     const contains = fields.some((f) => f.includes(q));
     return allTokens || contains;
   });
