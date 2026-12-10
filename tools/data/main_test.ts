@@ -218,3 +218,87 @@ Deno.test("bundle rejects return slot without go counterpart", async () => {
     "no go counterpart",
   );
 });
+
+Deno.test("bundle rejects same-polyline routes in go-first order", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const same = JSON.stringify({
+    type: "LineString",
+    coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+  });
+  const fs = memoryFs({
+    [`${code}.geojson`]: same,
+    [`${code}-return.geojson`]: same,
+  });
+  await assertRejects(
+    () =>
+      buildBundle(
+        files,
+        [],
+        new URL("memory:///routes/"),
+        fs,
+        "https://api.localhost",
+      ),
+    Error,
+    "direction-separated",
+  );
+});
+
+Deno.test("bundle rejects same-polyline routes in return-first order", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const same = JSON.stringify({
+    type: "LineString",
+    coordinates: [[-39.85, -18.72], [-39.84, -18.71]],
+  });
+  const fs = memoryFs({
+    [`${code}-return.geojson`]: same,
+    [`${code}.geojson`]: same,
+  });
+  await assertRejects(
+    () =>
+      buildBundle(
+        files,
+        [],
+        new URL("memory:///routes/"),
+        fs,
+        "https://api.localhost",
+      ),
+    Error,
+    "direction-separated",
+  );
+});
+
+Deno.test("bundle data_version changes when route payload changes", async () => {
+  const files = await readLineFiles();
+  checkSemantics(files);
+  const code = String(files[0].data.code);
+  const mk = (dx: number) =>
+    memoryFs({
+      [`${code}.geojson`]: JSON.stringify({
+        type: "LineString",
+        coordinates: [[-39.85, -18.72], [-39.85 + dx, -18.71]],
+      }),
+      [`${code}-return.geojson`]: JSON.stringify({
+        type: "LineString",
+        coordinates: [[-39.85 + dx, -18.71], [-39.85, -18.72]],
+      }),
+    });
+  const m1 = await buildBundle(
+    files,
+    [],
+    new URL("memory:///routes/"),
+    mk(0.01),
+    "https://api.localhost",
+  ) as { data_version: string };
+  const m2 = await buildBundle(
+    files,
+    [],
+    new URL("memory:///routes/"),
+    mk(0.02),
+    "https://api.localhost",
+  ) as { data_version: string };
+  assert(m1.data_version !== m2.data_version);
+});

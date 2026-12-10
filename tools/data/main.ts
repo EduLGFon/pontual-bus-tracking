@@ -456,7 +456,7 @@ export async function buildBundle(
       routeFiles.add(entry.name);
     }
   }
-  for (const name of routeFiles) {
+  for (const name of [...routeFiles].sort()) {
     const code = name.replace(/\.geojson$/, "");
     const baseCode = code.endsWith("-return")
       ? code.slice(0, -"-return".length)
@@ -481,6 +481,13 @@ export async function buildBundle(
       if (goPoly !== undefined && goPoly === poly) {
         throw new Error(
           `route ${code} is not direction-separated from ${baseCode}`,
+        );
+      }
+    } else {
+      const retPoly = routePolys.get(`${code}-return`);
+      if (retPoly !== undefined && retPoly === poly) {
+        throw new Error(
+          `route ${code}-return is not direction-separated from ${code}`,
         );
       }
     }
