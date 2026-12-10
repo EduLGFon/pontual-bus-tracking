@@ -61,11 +61,25 @@ bool isValidRoutePolyline(List<latlong2.LatLng> points) {
 }
 
 /// Parses [computedAt] to UTC milliseconds, or null when missing/invalid.
+///
+/// Zone-less timestamps are interpreted as UTC (server contract) so boundary
+/// ages are not shifted by the device local timezone.
 int? learnedRouteComputedAtMs(LearnedRoute route) {
   final String? raw = route.computedAt;
   if (raw == null || raw.isEmpty) return null;
   final DateTime? dt = DateTime.tryParse(raw);
-  return dt?.millisecondsSinceEpoch;
+  if (dt == null) return null;
+  if (dt.isUtc) return dt.millisecondsSinceEpoch;
+  return DateTime.utc(
+    dt.year,
+    dt.month,
+    dt.day,
+    dt.hour,
+    dt.minute,
+    dt.second,
+    dt.millisecond,
+    dt.microsecond,
+  ).millisecondsSinceEpoch;
 }
 
 /// Returns true when [route] is too stale to prefer over static data.
@@ -179,7 +193,10 @@ bool _sameAs(List<latlong2.LatLng> a, List<latlong2.LatLng> b) {
   if (identical(a, b)) return true;
   if (a.isEmpty || b.isEmpty || a.length != b.length) return false;
   const _Dist dist = _Dist();
-  return dist.m(a.first, b.first) < 30 && dist.m(a.last, b.last) < 30;
+  final int mid = a.length ~/ 2;
+  return dist.m(a.first, b.first) < 30 &&
+      dist.m(a.last, b.last) < 30 &&
+      dist.m(a[mid], b[mid]) < 30;
 }
 
 /// Minimal polyline decoder (Google encoded polyline). Keeps this helper free
