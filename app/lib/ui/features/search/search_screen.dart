@@ -191,13 +191,10 @@ List<LineVM> _recentLinesOf(List<String> recents, List<LineVM> all) {
 
 /// A line hit.
 class _LineHit implements SearchHit {
-  _LineHit({required this.line, required this.query})
+  _LineHit({required this.line, required String query})
     : normQuery = normalizeText(query);
 
   final LineVM line;
-
-  /// Raw query, kept for debugging; highlighting uses [normQuery].
-  final String query;
 
   /// Query normalized once per search, reused by every row.
   final String normQuery;

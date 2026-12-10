@@ -4,6 +4,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pontual/ui/design/theme/context.dart';
+import 'package:pontual/ui/design/tokens/spacing.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,7 +52,7 @@ class InstallHintCard extends StatelessWidget {
       label: UiStrings.installHintTitle,
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(Space.x3),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -59,7 +60,7 @@ class InstallHintCard extends StatelessWidget {
               Row(
                 children: <Widget>[
                   Icon(Icons.add_to_home_screen, color: context.colors.ink),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x2),
                   Expanded(
                     child: Text(
                       UiStrings.installHintTitle,
@@ -68,9 +69,9 @@ class InstallHintCard extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x1),
               Text(UiStrings.installHintBody, style: context.text.body),
-              const SizedBox(height: 8),
+              const SizedBox(height: Space.x2),
               Align(
                 alignment: Alignment.centerRight,
                 child: TextButton(

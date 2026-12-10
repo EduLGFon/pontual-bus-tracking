@@ -4,6 +4,7 @@
 // PLAN 8.12.
 import 'package:material_ui/material_ui.dart';
 import 'package:pontual/ui/design/theme/context.dart';
+import 'package:pontual/ui/design/tokens/spacing.dart';
 import 'package:pontual/ui/strings/ui_strings.dart';
 
 /// Banner shown during every web trip.
@@ -37,7 +38,7 @@ class WebTripBanner extends StatelessWidget {
       liveRegion: true,
       child: Card(
         child: Padding(
-          padding: const EdgeInsets.all(12),
+          padding: const EdgeInsets.all(Space.x3),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisSize: MainAxisSize.min,
@@ -45,7 +46,7 @@ class WebTripBanner extends StatelessWidget {
               Row(
                 children: <Widget>[
                   Icon(Icons.stay_current_portrait, color: context.colors.ink),
-                  const SizedBox(width: 8),
+                  const SizedBox(width: Space.x2),
                   Expanded(
                     child: Text(
                       UiStrings.webKeepOpen,
@@ -54,14 +55,14 @@ class WebTripBanner extends StatelessWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: Space.x1),
               Text(wakeNote, style: context.text.body),
               if (wakeUnsupported) ...<Widget>[
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x1),
                 Text(UiStrings.webWakeUnsupported, style: context.text.body),
               ],
               if (paused) ...<Widget>[
-                const SizedBox(height: 4),
+                const SizedBox(height: Space.x1),
                 Text(UiStrings.webHiddenPaused, style: context.text.body),
               ],
             ],

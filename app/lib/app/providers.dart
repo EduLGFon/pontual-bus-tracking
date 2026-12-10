@@ -260,8 +260,6 @@ final stopArrivalsProvider = FutureProvider.autoDispose
       throw const StopArrivalsFailure();
     }, retry: (int retryCount, Object error) => null);
 
-/// Learned route polyline for a line id. Returns null when unavailable or
-/// not yet promoted; never throws.
 /// City public places for place search. Empty on any failure.
 final placesProvider = FutureProvider<List<Place>>((Ref ref) async {
   try {
@@ -294,8 +292,6 @@ final learnedRouteProvider = FutureProvider.autoDispose
       }
     });
 
-/// Convenience: primary learned polyline only, for callers that expect a
-/// single string. Null when unavailable or fallback.
 /// Learned stops for a line id. Null when unavailable.
 final learnedStopsProvider = FutureProvider.autoDispose
     .family<LearnedStopsResult?, int>((Ref ref, int lineId) async {
