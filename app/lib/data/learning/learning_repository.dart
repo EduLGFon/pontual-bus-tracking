@@ -25,10 +25,16 @@ class LearningRepository {
   final LearningBaseUrlProvider baseUrl;
 
   /// Fetches the learned route for [lineId].
-  Future<Result<LearnedRoute?>> fetchLearnedRoute(int lineId) async {
+  Future<Result<LearnedRoute?>> fetchLearnedRoute(
+    int lineId, {
+    bool forceRefresh = false,
+  }) async {
     try {
+      final String url = forceRefresh
+          ? '${baseUrl()}/v1/lines/$lineId/learned-route?_=${DateTime.now().millisecondsSinceEpoch}'
+          : '${baseUrl()}/v1/lines/$lineId/learned-route';
       final http.Response res = await client
-          .get(Uri.parse('${baseUrl()}/v1/lines/$lineId/learned-route'))
+          .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 404) {
         return const Ok<LearnedRoute?>(null);
@@ -47,10 +53,16 @@ class LearningRepository {
   }
 
   /// Fetches learned stops for [lineId].
-  Future<Result<LearnedStopsResult?>> fetchStops(int lineId) async {
+  Future<Result<LearnedStopsResult?>> fetchStops(
+    int lineId, {
+    bool forceRefresh = false,
+  }) async {
     try {
+      final String url = forceRefresh
+          ? '${baseUrl()}/v1/lines/$lineId/stops?_=${DateTime.now().millisecondsSinceEpoch}'
+          : '${baseUrl()}/v1/lines/$lineId/stops';
       final http.Response res = await client
-          .get(Uri.parse('${baseUrl()}/v1/lines/$lineId/stops'))
+          .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 404) {
         return const Ok<LearnedStopsResult?>(null);
@@ -70,10 +82,15 @@ class LearningRepository {
 
   /// Fetches the bulk learned-routes index. Returns an empty index on 404
   /// or failure so place search degrades to "no results".
-  Future<Result<LearnedRoutesIndex>> fetchLearnedRoutesIndex() async {
+  Future<Result<LearnedRoutesIndex>> fetchLearnedRoutesIndex({
+    bool forceRefresh = false,
+  }) async {
     try {
+      final String url = forceRefresh
+          ? '${baseUrl()}/v1/learned-routes?_=${DateTime.now().millisecondsSinceEpoch}'
+          : '${baseUrl()}/v1/learned-routes';
       final http.Response res = await client
-          .get(Uri.parse('${baseUrl()}/v1/learned-routes'))
+          .get(Uri.parse(url))
           .timeout(const Duration(seconds: 8));
       if (res.statusCode == 404) {
         return const Ok<LearnedRoutesIndex>(LearnedRoutesIndex.empty);
@@ -178,4 +195,11 @@ class LearningRepository {
       return Err<EtaResult?>(NetworkFailure(e.toString()));
     }
   }
+
+  /// Clears any client-side cached learning state. The repository itself is
+  /// stateless; callers (Riverpod providers) must invalidate their providers
+  /// to force a fresh fetch. This method exists for a uniform invalidation
+  /// API and is safe to call repeatedly.
+  void invalidateCache() {}
 }
+

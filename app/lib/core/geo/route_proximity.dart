@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:pontual/core/geo/geo.dart';
+import 'package:pontual/domain/learning/learned_route.dart';
 import 'package:pontual/domain/learning/learned_route_index.dart';
 import 'package:pontual/domain/learning/learned_stop.dart';
 
@@ -84,3 +85,14 @@ double minDistanceToEntryStopsM(LatLng point, LearnedRouteEntry entry) {
   }
   return best;
 }
+
+
+/// Whether a learned route should be used instead of static geometry.
+bool shouldUseLearnedRoute(LearnedRoute? route) =>
+    route != null && route.isValid && !route.isStale();
+
+/// Whether callers should fall back to static geometry for [route].
+bool fallbackToStaticRoute(LearnedRoute? route) => !shouldUseLearnedRoute(route);
+
+/// Alias.
+bool useLearnedRoute(LearnedRoute? route) => shouldUseLearnedRoute(route);

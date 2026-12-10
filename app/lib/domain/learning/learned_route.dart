@@ -34,6 +34,66 @@ class LearnedRoute {
   /// Whether the payload falls back to static data.
   final bool fallback;
 
+  /// True when this route carries usable learned geometry (not a fallback
+  /// and with a non-empty polyline).
+  bool get isValid => !fallback && polyline != null && polyline!.trim().isNotEmpty;
+
+  /// Alias for [isValid].
+  bool get isUsable => isValid;
+
+  /// Alias for [isValid].
+  bool get hasGeometry => isValid;
+
+  /// Whether the learned geometry should be preferred over static data.
+  bool get useLearned => isValid && !isStale();
+
+  /// Best-effort parse of [computedAt] into a [DateTime].
+  DateTime? get computedAtDate {
+    final String? v = computedAt;
+    if (v == null || v.isEmpty) return null;
+    try {
+      return DateTime.parse(v);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  /// Whether this learned route is stale relative to [now].
+  bool isStale({DateTime? now, Duration maxAge = const Duration(minutes: 15)}) {
+    if (!isValid) return true;
+    final DateTime? dt = computedAtDate;
+    if (dt == null) return false;
+    final DateTime ref = now ?? DateTime.now();
+    return ref.difference(dt).abs() > maxAge;
+  }
+
+  /// Whether this route is fresh (not stale).
+  bool isFresh({DateTime? now, Duration maxAge = const Duration(minutes: 15)}) =>
+      !isStale(now: now, maxAge: maxAge);
+
+  /// Whether this route is strictly newer than [other].
+  bool isNewerThan(LearnedRoute other) {
+    if (version != other.version) return version > other.version;
+    final DateTime? a = computedAtDate;
+    final DateTime? b = other.computedAtDate;
+    if (a != null && b != null && a != b) return a.isAfter(b);
+    if (trips != other.trips) return trips > other.trips;
+    return false;
+  }
+
+  /// Returns the newer of [a] and [b], preferring valid geometry.
+  static LearnedRoute? prefer(LearnedRoute? a, LearnedRoute? b) {
+    if (a == null) return b;
+    if (b == null) return a;
+    if (a.isValid != b.isValid) return a.isValid ? a : b;
+    if (a.isNewerThan(b)) return a;
+    if (b.isNewerThan(a)) return b;
+    return a;
+  }
+
+  /// Whether callers should fall back to static data for this route.
+  bool get shouldFallbackToStatic => !isValid || isStale();
+
   /// Parses a learned route from JSON. Supports the pinned server shape
   /// ({v, dir, polyline, routes:[{dir,polyline,version,trips}], ...})
   /// and the legacy single-direction payload (no routes key).

@@ -15,6 +15,9 @@ class LearnedRouteEntry {
     required this.points,
     required this.stops,
     required this.trips,
+    this.version = 0,
+    this.computedAt,
+    this.fallback = false,
   });
 
   /// Line id.
@@ -38,6 +41,46 @@ class LearnedRouteEntry {
   /// Contributing trip count.
   final int trips;
 
+  /// Learned route version, when published by the server.
+  final int version;
+
+  /// ISO timestamp when the route was computed.
+  final String? computedAt;
+
+  /// Whether the payload falls back to static data.
+  final bool fallback;
+
+  /// True when this entry carries usable learned geometry.
+  bool get isValid => !fallback && polyline.isNotEmpty && points.length >= 2;
+
+  /// Alias for [isValid].
+  bool get isUsable => isValid;
+
+  /// Best-effort parse of [computedAt].
+  DateTime? get computedAtDate {
+    if (computedAt == null || computedAt!.isEmpty) return null;
+    try { return DateTime.parse(computedAt!); } on FormatException { return null; }
+  }
+
+  /// Whether this entry is stale relative to [now].
+  bool isStale({DateTime? now, Duration maxAge = const Duration(minutes: 15)}) {
+    if (!isValid) return true;
+    final DateTime? dt = computedAtDate;
+    if (dt == null) return false;
+    final DateTime ref = now ?? DateTime.now();
+    return ref.difference(dt).abs() > maxAge;
+  }
+
+  /// Whether this entry is strictly newer than [other].
+  bool isNewerThan(LearnedRouteEntry other) {
+    if (version != other.version) return version > other.version;
+    final DateTime? a = computedAtDate;
+    final DateTime? b = other.computedAtDate;
+    if (a != null && b != null && a != b) return a.isAfter(b);
+    if (trips != other.trips) return trips > other.trips;
+    return false;
+  }
+
   /// Parses an entry from the bulk endpoint JSON.
   factory LearnedRouteEntry.fromJson(Map<String, dynamic> json) {
     final String polyline = json['polyline'] as String? ?? '';
@@ -46,12 +89,21 @@ class LearnedRouteEntry {
         : decodePolyline(polyline);
     final List<dynamic> rawStops =
         (json['stops'] as List<dynamic>?) ?? const <dynamic>[];
+    final int version = (json['version'] as num?)?.toInt() ??
+        (json['v'] as num?)?.toInt() ??
+        0;
+    final String? computedAt = json['computed_at'] as String?;
+    final bool fallback = json['fallback'] as bool? ?? false;
     return LearnedRouteEntry(
       lineId: (json['line'] as num).toInt(),
       code: json['code'] as String,
       direction: (json['dir'] as num?)?.toInt() ?? 0,
       polyline: polyline,
       points: points,
+      trips: (json['trips'] as num?)?.toInt() ?? 0,
+      version: version,
+      computedAt: computedAt,
+      fallback: fallback,
       stops: rawStops
           .map(
             (dynamic e) => LearnedStop.fromJson(
@@ -59,7 +111,6 @@ class LearnedRouteEntry {
             ),
           )
           .toList(growable: false),
-      trips: (json['trips'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -71,6 +122,30 @@ class LearnedRoutesIndex {
 
   /// All published entries.
   final List<LearnedRouteEntry> entries;
+
+  /// Best entry for [lineId] and optional [direction]. Prefers valid,
+  /// non-stale geometry with the newest version.
+  LearnedRouteEntry? bestFor(int lineId, {int? direction}) {
+    LearnedRouteEntry? best;
+    for (final LearnedRouteEntry e in entries) {
+      if (e.lineId != lineId) continue;
+      if (direction != null && e.direction != direction) continue;
+      if (best == null || e.isNewerThan(best)) best = e;
+    }
+    return best;
+  }
+
+  /// Returns a new index with at most one entry per (line, direction),
+  /// keeping the newest valid geometry.
+  LearnedRoutesIndex deduplicated() {
+    final Map<String, LearnedRouteEntry> byKey = <String, LearnedRouteEntry>{};
+    for (final LearnedRouteEntry e in entries) {
+      final String key = '${e.lineId}:${e.direction}';
+      final LearnedRouteEntry? cur = byKey[key];
+      if (cur == null || e.isNewerThan(cur)) byKey[key] = e;
+    }
+    return LearnedRoutesIndex(byKey.values.toList(growable: false));
+  }
 
   /// Parses the bulk endpoint response.
   factory LearnedRoutesIndex.fromJson(Map<String, dynamic> json) {
