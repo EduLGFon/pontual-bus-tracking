@@ -11,7 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart' as latlong2;
 import 'package:pontual/core/config/env.dart';
 import 'package:pontual/core/errors/failures.dart';
-import 'package:pontual/core/geo/geo.dart' as geo;
+
 import 'package:pontual/core/time/clock.dart';
 import 'package:pontual/data/api/bus_api.dart';
 import 'package:pontual/data/api/dto.dart';
@@ -353,54 +353,6 @@ final routeProvider = FutureProvider.autoDispose
       }
     });
 
-/// Decoded route points for a line id, memoized per line. Prefers the
-/// learned polyline when published, else the static route. Decoded once
-/// per input change so the 5 s vehicle tick does not re-decode a
-/// hundreds-point polyline on the UI thread.
-/// Decodes both directions of the route for a line. Returns a record with
-/// the go and return point lists. Falls back to the static route for the
-/// go direction when no learned route is available.
-final decodedRouteProvider = Provider.autoDispose
-    .family<
-      ({List<latlong2.LatLng> go, List<latlong2.LatLng> back}),
-      ({int lineId, String code})
-    >((Ref ref, ({int lineId, String code}) args) {
-      final LearnedRoute? learned = ref
-          .watch(learnedRouteProvider(args.lineId))
-          .value;
-      List<latlong2.LatLng> decode(String poly) {
-        return geo
-            .decodePolyline(poly)
-            .map((geo.LatLng p) => latlong2.LatLng(p.lat, p.lng))
-            .toList(growable: false);
-      }
-
-      List<latlong2.LatLng> go = const <latlong2.LatLng>[];
-      List<latlong2.LatLng> back = const <latlong2.LatLng>[];
-      if (learned != null && !learned.fallback) {
-        if (learned.polyline != null) {
-          try {
-            go = decode(learned.polyline!);
-          } catch (_) {
-            go = const <latlong2.LatLng>[];
-          }
-        }
-        if (learned.returnPolyline != null) {
-          try {
-            back = decode(learned.returnPolyline!);
-          } catch (_) {
-            back = const <latlong2.LatLng>[];
-          }
-        }
-      }
-      if (go.isEmpty) {
-        go =
-            ref.watch(routeProvider(args.code)).value ??
-            const <latlong2.LatLng>[];
-      }
-      return (go: go, back: back);
-    });
-
 /// Lines name from an already-decoded manifest. Parses once per load.
 String _linesNameOfManifest(Map<String, dynamic>? decoded, String manifest) {
   final Map<String, dynamic>? doc = decoded ?? _tryDecodeManifest(manifest);
@@ -459,6 +411,15 @@ final NotifierProvider<LastLive, LiveLines> lastLiveProvider =
 /// Minimum gap between /v1/live calls (ARCHITECTURE.md 9.5 S03).
 const Duration liveRefreshMinGap = Duration(seconds: 10);
 
+/// Invalidates learned-route caches so the next read fetches fresh data.
+/// Used by pull-to-refresh and trip-end hooks.
+void invalidateLearnedRouteProviders(Ref ref) {
+  ref.read(learningRepositoryProvider).invalidateCache();
+  ref.invalidate(learnedRoutesIndexProvider);
+  ref.invalidate(learnedRouteProvider);
+  ref.invalidate(learnedStopsProvider);
+}
+
 /// Coordinates live-lines refreshes for the open, resumed and
 /// pull-to-refresh triggers. There is no polling timer: dots refresh when
 /// the user opens the app, returns to it, or pulls the list.
@@ -479,6 +440,7 @@ class LiveRefresher {
   /// spinner ends with the new dots; the last good payload survives a
   /// failure.
   Future<void> refresh() async {
+    invalidateLearnedRouteProviders(_ref);
     final int nowMs = DateTime.now().millisecondsSinceEpoch;
     if (nowMs - _lastCallMs < liveRefreshMinGap.inMilliseconds) {
       return;
@@ -493,9 +455,16 @@ class LiveRefresher {
 }
 
 /// App-lifetime live refresher.
-final Provider<LiveRefresher> liveRefresherProvider = Provider<LiveRefresher>(
-  (Ref ref) => LiveRefresher(ref),
-);
+final Provider<LiveRefresher> liveRefresherProvider = Provider<LiveRefresher>((
+  Ref ref,
+) {
+  ref.listen(tripHostProvider, (prev, next) {
+    if (prev != null && next == null) {
+      invalidateLearnedRouteProviders(ref);
+    }
+  });
+  return LiveRefresher(ref);
+});
 
 /// Live-lines indicator. Loading or error states keep the last good dots
 /// rather than spinners or blanking: cached content never waits on the
